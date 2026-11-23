@@ -34,6 +34,12 @@ def _importo(v) -> float | None:
         return euro(str(v))
 
 
+def commissione_stimata(prezzo: float) -> float:
+    """Commissione Vinted ("protezione acquisti") quando manca nei dati: 5% del prezzo + 0,70 €.
+    Formula ricavata dagli annunci reali (es. 600 € -> serviceFee 30,70 €)."""
+    return round(prezzo * 0.05 + 0.70, 2)
+
+
 def parse(html: str) -> list[Annuncio]:
     flight = _flight(html)
     if not flight:
@@ -47,8 +53,11 @@ def parse(html: str) -> list[Annuncio]:
             continue
         iid = str(it.get("id") or "")
         titolo = it.get("title") or ""
-        # prezzo totale = prezzo + protezione acquisti (spedizione esclusa)
-        prezzo = _importo(it.get("totalItemPrice")) or _importo(it.get("price"))
+        # prezzo totale = prezzo + commissione Vinted (spedizione esclusa)
+        prezzo = _importo(it.get("totalItemPrice"))
+        if prezzo is None and _importo(it.get("price")):
+            base = _importo(it.get("price"))
+            prezzo = base + (_importo(it.get("serviceFee")) or commissione_stimata(base))
         if not (iid and titolo and prezzo) or iid in out:
             continue
         box = it.get("itemBox") or {}
@@ -70,3 +79,43 @@ def parse(html: str) -> list[Annuncio]:
 def cerca(http: Http, query: str) -> list[Annuncio]:
     r = http.get(URL.format(q=quote(query)))
     return parse(r.text)
+
+
+def _oggetto(testo: str, pattern: str):
+    """Decodifica il JSON che inizia alla fine del match (ultimo carattere: { oppure [)."""
+    m = re.search(pattern, testo)
+    if not m:
+        return None
+    try:
+        return json.JSONDecoder().raw_decode(testo, m.end() - 1)[0]
+    except ValueError:
+        return None
+
+
+def parse_dettagli(html: str, a: Annuncio) -> Annuncio:
+    """Completa l'annuncio con i dati della sua pagina: descrizione, recensioni del
+    venditore, numero di foto, spedizione più economica. I campi assenti restano None."""
+    f = _flight(html)
+    if not f:
+        raise RuntimeError("Vinted: pagina annuncio senza dati (struttura cambiata o accesso bloccato)")
+    iid = re.escape(a.id)
+    ld = _oggetto(f, r'"jsonLd":\s*\{')
+    if isinstance(ld, dict) and isinstance(ld.get("description"), str):
+        a.descrizione = ld["description"]
+    m = re.search(r'"feedback_count":(\d+),[^{}]*?"item_id":"' + iid + '"', f)
+    if m:
+        a.feedback = int(m.group(1))
+    foto = _oggetto(f, r'"item_id":"' + iid + r'","photos":\[')
+    if isinstance(foto, list):
+        a.foto = len(foto)
+    sped = _oggetto(f, r'"shipping":\{(?="type":"shipping")')
+    if isinstance(sped, dict):
+        # prezzo finale (con eventuale promo) dell'opzione più economica; altrimenti quello pieno
+        v = _importo(sped.get("finalPrice"))
+        a.spedizione_min = v if v is not None else _importo(sped.get("originalPrice"))
+    return a
+
+
+def dettagli(http: Http, a: Annuncio) -> Annuncio:
+    r = http.get(a.url)
+    return parse_dettagli(r.text, a)

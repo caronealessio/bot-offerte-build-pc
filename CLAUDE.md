@@ -26,7 +26,7 @@ bot-annunci-pc/
   bot/telegram.py               # sendMessage HTML; --dry-run stampa invece di inviare
   bot/sources/subito.py         # __NEXT_DATA__ → props.pageProps.initialState.items.originalList; prezzo "/price" SENZA punto migliaia ("1000")
   bot/sources/trovaprezzi.py    # li.listing_item ...; 404 = nessuna offerta
-  bot/sources/vinted.py         # usato: pagina /catalog (Next.js self.__next_f.push → "productItem"); internazionale (FR/DE/ES)
+  bot/sources/vinted.py         # usato: pagina /catalog (Next.js self.__next_f.push → "productItem"); internazionale (FR/DE/ES); pagina annuncio letta solo per gli avvisi (recensioni, foto, descrizione, spedizione) → prezzi.segnali_vinted
   bot/sources/idealo.py         # nuovo (2ª fonte, niente marketplace) + offerte AliExpress: /risultati.html, JSON base64 in initialData['searchResult']
   bot/sources/ebay.py           # API Browse ufficiale (EBAY_CLIENT_ID/SECRET, facoltative)
   tests/test_bot.py             # test offline: python tests\test_bot.py

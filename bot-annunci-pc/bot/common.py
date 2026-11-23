@@ -49,6 +49,8 @@ class Annuncio:
     feedback: int | None = None    # numero feedback (eBay)
     feedback_pct: float | None = None
     condizione: str = ""
+    foto: int | None = None        # numero di foto (Vinted, dalla pagina dell'annuncio)
+    spedizione_min: float | None = None  # Vinted: spedizione più economica, NON inclusa in totale
 
     @property
     def chiave(self) -> str:

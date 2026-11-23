@@ -17,7 +17,8 @@ import yaml
 
 from .common import Annuncio, Http, fmt_euro
 from .matching import corrisponde, da_scartare, richiesti_ok, segnali_sospetti
-from .prezzi import calcola_riferimenti, migliore_offerta, segnali_venditore, valuta_usato
+from .prezzi import (calcola_riferimenti, migliore_offerta, segnali_venditore, segnali_vinted,
+                     totale_vinted, valuta_usato)
 from .sources import ebay, idealo, subito, trovaprezzi, vinted
 from .storico import ROMA, Stato, oggi, ora_iso
 from .telegram import Telegram, esc
@@ -39,6 +40,7 @@ class Esecuzione:
         self.errori_txt: dict[str, str] = {}
         self.aliexpress: dict[str, list[Annuncio]] = {}  # pid -> offerte AliExpress viste su Idealo
         self.trovaprezzi_bloccato = False  # dopo un 403 non si insiste per il resto del giro
+        self.vinted_bloccato = False       # idem per Vinted (ricerca e pagine annuncio)
 
     # ------------------------------------------------------------------
     def _esito(self, fonte: str, ok: bool, err: str = ""):
@@ -153,14 +155,13 @@ class Esecuzione:
                 self._esito("Subito", False, str(e))
                 print(f"[{p['id']}] Subito errore ({q}): {e}")
         q_vinted = p.get("vinted") or (p.get("subito") or [None])[0]
-        if q_vinted:
+        if q_vinted and not self.vinted_bloccato:
             try:
                 for a in vinted.cerca(self.http, q_vinted):
                     trovati[a.chiave] = a
                 self._esito("Vinted", True)
             except Exception as e:  # noqa: BLE001
-                self._esito("Vinted", False, str(e))
-                print(f"[{p['id']}] Vinted errore: {e}")
+                self._errore_vinted(p, e)
         for a in self.aliexpress.pop(p["id"], []):
             trovati[a.chiave] = a
         if p.get("ebay") and ebay.configurato():
@@ -172,6 +173,22 @@ class Esecuzione:
                 self._esito("eBay", False, str(e))
                 print(f"[{p['id']}] eBay errore: {e}")
         return list(trovati.values())
+
+    def _errore_vinted(self, p: dict, e: Exception):
+        self._esito("Vinted", False, str(e))
+        print(f"[{p['id']}] Vinted errore: {e}")
+        if "403" in str(e) or "429" in str(e):
+            self.vinted_bloccato = True
+            print("Vinted blocca: salto le altre richieste Vinted in questo giro")
+
+    def _dettagli_vinted(self, p: dict, a: Annuncio):
+        """Solo per gli annunci da segnalare: recensioni, descrizione, foto, spedizione."""
+        if self.vinted_bloccato:
+            return
+        try:
+            vinted.dettagli(self.http, a)
+        except Exception as e:  # noqa: BLE001
+            self._errore_vinted(p, e)
 
     def riferimenti(self, pid: str):
         """Riferimenti di prezzo; la mediana dell'usato ignora i prezzi da truffa."""
@@ -231,6 +248,8 @@ class Esecuzione:
         da_inviare.sort(key=lambda x: x[0].totale)
         limite = MAX_AVVISI_PRIMO_GIRO if primo_giro else MAX_AVVISI_PER_PRODOTTO
         for a, etichetta, rapporto, ribasso in da_inviare[:limite]:
+            if a.fonte == "Vinted":
+                self._dettagli_vinted(p, a)
             self.tg.invia(self._msg_usato(p, a, etichetta, rapporto, ribasso, rif))
         if len(da_inviare) > limite:
             self.tg.invia(f"ℹ️ {esc(p['nome'])}: altri {len(da_inviare) - limite} annunci sotto soglia non mostrati.")
@@ -245,6 +264,10 @@ class Esecuzione:
             prezzo = f"<b>{fmt_euro(a.prezzo)}</b> + spedizione gratuita/non indicata"
         else:
             prezzo = f"{fmt_euro(a.prezzo)} + sped. {fmt_euro(a.spedizione)} = <b>{fmt_euro(a.totale)}</b>"
+        if a.fonte == "Vinted":
+            sped = f"sped. da {fmt_euro(a.spedizione_min)}" if a.spedizione_min is not None else "sped. stimata"
+            prezzo = (f"<b>{fmt_euro(a.totale)}</b> con commissione Vinted "
+                      f"(+ {sped} = {fmt_euro(totale_vinted(a))})")
         if rapporto is not None:
             prezzo += f" ({rapporto * 100:.0f}% del nuovo)"
         righe = [f"{etichetta} — <b>{esc(p['nome'])}</b>"]
@@ -257,6 +280,10 @@ class Esecuzione:
         if a.fonte == "eBay" and a.venditore:
             fb = f" ({a.feedback} feedback, {a.feedback_pct:.1f}%)" if a.feedback is not None and a.feedback_pct is not None else ""
             righe.append(f"👤 {esc(a.venditore)}{fb}")
+        if a.fonte == "Vinted" and (a.feedback is not None or a.foto is not None):
+            info_v = [f"{a.feedback} recensioni" if a.feedback is not None else "",
+                      f"{a.foto} foto" if a.foto is not None else ""]
+            righe.append("👤 " + " · ".join(x for x in info_v if x))
         rif_txt = []
         if rif.nuovo_oggi:
             rif_txt.append(f"nuovo oggi {fmt_euro(rif.nuovo_oggi)}")
@@ -270,6 +297,7 @@ class Esecuzione:
             righe.append("📊 " + " · ".join(rif_txt))
         segnali = segnali_sospetti(a.titolo + " " + a.descrizione, self.cfg["sospetto_se_contiene"])
         segnali += segnali_venditore(a)
+        segnali += segnali_vinted(a, rif.rif_nuovo)
         if segnali:
             righe.append("⚠️ Segnali: " + esc(", ".join(dict.fromkeys(segnali))))
         if "TRUFFA" in etichetta:

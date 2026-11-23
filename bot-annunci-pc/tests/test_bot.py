@@ -14,7 +14,8 @@ import yaml  # noqa: E402
 from bot import main as M  # noqa: E402
 from bot.common import Annuncio, euro  # noqa: E402
 from bot.matching import corrisponde, da_scartare  # noqa: E402
-from bot.prezzi import calcola_riferimenti, valuta_usato  # noqa: E402
+from bot.prezzi import (calcola_riferimenti, descrizione_italiana, segnali_venditore,  # noqa: E402
+                        segnali_vinted, totale_vinted, valuta_usato)
 from bot.sources import ebay, idealo, subito, trovaprezzi, vinted  # noqa: E402
 from bot.storico import Stato  # noqa: E402
 from bot.telegram import Telegram  # noqa: E402
@@ -309,6 +310,131 @@ def test_trovaprezzi_diradato_e_403():
             assert len(chiamate) == 2
     finally:
         trovaprezzi.cerca, idealo.cerca = orig_tp, orig_id
+
+
+def vinted_item_html(iid="555", feedback=0, foto=1, descrizione="Vendo scheda", sped="2.99"):
+    """Pagina finta di un annuncio Vinted (dati Next.js come nella pagina reale)."""
+    dati = [
+        {"jsonLd": {"@type": "Product", "name": "RX", "description": descrizione}},
+        {"data": {"business": False, "feedback_count": feedback, "feedback_reputation": 1,
+                  "item_id": iid, "name": "pippo"}},
+        {"data": {"accessibility_label": "RX", "is_closed": False, "item_id": iid,
+                  "photos": [{"id": f"f{i}", "is_main": i == 0} for i in range(foto)]}},
+    ]
+    if sped is not None:
+        dati.append({"shipping": {"type": "shipping", "originalPrice": {"amount": "4.35"},
+                                  "finalPrice": {"amount": sped}}})
+    flight = "1:" + json.dumps(dati, separators=(",", ":"))
+    return f"<script>self.__next_f.push({json.dumps([1, flight])})</script>"
+
+
+def vinted_ad(prezzo=300.0, condizione="Ottime", feedback=None, foto=None, descrizione="", sped_min=None):
+    return Annuncio(fonte="Vinted", id="555", titolo="RX 9060 XT 16GB", prezzo=prezzo, spedizione=0.0,
+                    url="https://www.vinted.it/items/555-rx", condizione=condizione, feedback=feedback,
+                    foto=foto, descrizione=descrizione, spedizione_min=sped_min)
+
+
+FR = "Je vend ma carte graphique en parfait état, rien à dire, me contacter pour plus d'informations"
+DE = "Verkaufe meine Grafikkarte in sehr gutem Zustand, funktioniert einwandfrei, mit Originalverpackung"
+IT = "Vendo scheda video usata pochi mesi, perfettamente funzionante con scatola originale e garanzia"
+
+
+def test_parser_vinted_dettagli_e_commissione():
+    a = vinted.parse_dettagli(vinted_item_html(feedback=3, foto=4, descrizione="Ciao", sped="0"), vinted_ad())
+    assert a.feedback == 3 and a.foto == 4 and a.descrizione == "Ciao" and a.spedizione_min == 0
+    a = vinted.parse_dettagli(vinted_item_html(sped=None), vinted_ad())
+    assert a.spedizione_min is None and a.feedback == 0 and a.foto == 1
+    # commissione stimata quando manca totalItemPrice: 5% + 0,70 €
+    assert vinted.commissione_stimata(600) == 30.70
+    flight = "1:" + json.dumps([{"productItem": {"id": 9, "title": "RX 9060 XT", "url": "/items/9",
+                                                  "price": {"amount": "200.00"}, "user": {"id": 1}}}])
+    ads = vinted.parse(f"<script>self.__next_f.push({json.dumps([1, flight])})</script>")
+    assert ads[0].totale == 210.70
+    assert totale_vinted(vinted_ad(prezzo=210.7, sped_min=2.99)) == 213.69
+    assert totale_vinted(vinted_ad(prezzo=210.7)) == 214.20   # spedizione stimata 3,50 €
+
+
+def test_segnale_vinted_recensioni():
+    assert "venditore senza recensioni (0)" in segnali_vinted(vinted_ad(feedback=0), 550)
+    assert not any("recensioni" in x for x in segnali_vinted(vinted_ad(feedback=5), 550))
+    assert not any("recensioni" in x for x in segnali_vinted(vinted_ad(feedback=None), 550))
+    assert segnali_venditore(vinted_ad(feedback=5)) == []   # la regola eBay "<10 feedback" non vale per Vinted
+    assert segnali_vinted(Annuncio("Subito", "1", "x", 100, 5, "u", feedback=0, foto=1), 550) == []
+
+
+def test_segnale_vinted_nuovo_a_prezzo_da_usato():
+    nuovo = "nuovo a prezzo da usato"
+    # 370 + 3 di spedizione = 373 < 70% di 550 (385)
+    assert nuovo in segnali_vinted(vinted_ad(370, "Nuovo con cartellino", sped_min=3), 550)
+    assert nuovo in segnali_vinted(vinted_ad(370, "Nuovo senza cartellino", sped_min=3), 550)
+    # la spedizione conta: 383 + 3,50 stimati = 386,50 > 385
+    assert nuovo not in segnali_vinted(vinted_ad(383, "Nuovo con cartellino"), 550)
+    assert nuovo not in segnali_vinted(vinted_ad(370, "Ottime", sped_min=3), 550)       # usato
+    assert nuovo not in segnali_vinted(vinted_ad(450, "Nuovo con cartellino", sped_min=3), 550)
+    assert nuovo not in segnali_vinted(vinted_ad(370, "Nuovo con cartellino"), None)  # nuovo sconosciuto
+
+
+def test_segnale_vinted_lingua():
+    assert descrizione_italiana(FR) is False and descrizione_italiana(DE) is False
+    assert descrizione_italiana(IT) is True
+    assert descrizione_italiana("Sapphire Pulse RX 9060 XT 16GB") is None     # troppo corta
+    assert descrizione_italiana("") is None
+    assert "descrizione non in italiano" in segnali_vinted(vinted_ad(descrizione=FR), 550)
+    assert "descrizione non in italiano" not in segnali_vinted(vinted_ad(descrizione=IT), 550)
+    assert "descrizione non in italiano" not in segnali_vinted(vinted_ad(descrizione="RX 9060 XT come nuova"), 550)
+
+
+def test_segnale_vinted_una_foto():
+    assert "una sola foto" in segnali_vinted(vinted_ad(foto=1), 550)
+    assert "una sola foto" not in segnali_vinted(vinted_ad(foto=5), 550)
+    assert "una sola foto" not in segnali_vinted(vinted_ad(foto=None), 550)   # dato non disponibile
+
+
+def test_giro_vinted_segnali_e_blocco():
+    """Annuncio Vinted da segnalare: si leggono i dettagli e i ⚠️ si aggiungono all'etichetta.
+    Dopo un 403 sulla pagina annuncio non si insiste per il resto del giro."""
+    tp_page = "<ul>" + tp_li("ASUS Dual RX 9060 XT 16GB", "Eprice", "550,00 €") + "</ul>"
+    orig = (subito.cerca, trovaprezzi.cerca, vinted.cerca, idealo.cerca, vinted.dettagli)
+    subito.cerca = lambda http, q: []
+    trovaprezzi.cerca = lambda http, url: trovaprezzi.parse(tp_page)
+    idealo.cerca = lambda http, q: []
+    vinted.cerca = lambda http, q: [vinted_ad(360.0, "Nuovo con cartellino")]
+    vinted.dettagli = lambda http, a: vinted.parse_dettagli(vinted_item_html(descrizione=FR, sped="2.00"), a)
+    try:
+        cfg = dict(CFG, prodotti=[PROD["rx9060xt16"]])
+        with tempfile.TemporaryDirectory() as d:
+            run = M.Esecuzione(cfg, Stato(Path(d) / "stato.json"), Telegram(dry_run=True))
+            msgs = []
+            run.tg.invia = msgs.append
+            run.nuovo(cfg["prodotti"][0])
+            run.usato(cfg["prodotti"][0])
+            assert len(msgs) == 1, msgs
+            m = msgs[0]
+            assert m.startswith("✅ Buon prezzo"), m                # etichetta invariata (360/550 = 65%)
+            for x in ("venditore senza recensioni (0)", "nuovo a prezzo da usato",
+                      "descrizione non in italiano", "una sola foto", "0 recensioni · 1 foto"):
+                assert x in m, x
+
+        chiamate = []
+
+        def bloccato(http, a):
+            chiamate.append(a.id)
+            raise RuntimeError("HTTP 403 per pagina annuncio")
+
+        def non_cercare(http, q):
+            raise AssertionError("dopo un 403 non si deve cercare su Vinted")
+        vinted.dettagli = bloccato
+        with tempfile.TemporaryDirectory() as d:
+            run = M.Esecuzione(cfg, Stato(Path(d) / "stato.json"), Telegram(dry_run=True))
+            run.tg.invia = lambda t: None
+            run.nuovo(cfg["prodotti"][0])
+            run.usato(cfg["prodotti"][0])
+            assert run.vinted_bloccato and run.esiti["Vinted"][-1] is False
+            vinted.cerca = non_cercare
+            run.usato(cfg["prodotti"][0])
+            assert chiamate == ["555"]
+    finally:
+        subito.cerca, trovaprezzi.cerca, vinted.cerca, idealo.cerca, vinted.dettagli = orig
 
 
 if __name__ == "__main__":

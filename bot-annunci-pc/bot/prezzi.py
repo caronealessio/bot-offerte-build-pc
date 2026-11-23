@@ -1,6 +1,7 @@
 """Calcolo riferimenti, tetti ed etichette."""
 from __future__ import annotations
 
+import re
 import statistics
 from dataclasses import dataclass
 
@@ -84,10 +85,71 @@ def valuta_usato(a: Annuncio, rif: Riferimenti, regole: dict) -> tuple[bool, str
 
 def segnali_venditore(a: Annuncio) -> list[str]:
     s = []
-    if a.feedback is not None and a.feedback < 10:
+    if a.fonte != "Vinted" and a.feedback is not None and a.feedback < 10:
         s.append(f"venditore con pochi feedback ({a.feedback})")
     if a.feedback_pct is not None and a.feedback_pct < 97:
         s.append(f"feedback positivi solo {a.feedback_pct:.1f}%")
     if a.fonte == "Subito" and a.spedizione is None:
         s.append("solo ritiro di persona (nessuna spedizione TuttoSubito)")
+    return s
+
+
+# --- Segnali specifici di Vinted -------------------------------------------
+# Un "nuovo" su Vinted sotto questa quota del riferimento nuovo è sospetto
+NUOVO_DA_USATO = 0.70
+# Spedizione quando la pagina dell'annuncio non la indica (punto di ritiro, pacco piccolo)
+SPEDIZIONE_VINTED_STIMATA = 3.50
+
+# Parole frequenti e tipiche di ciascuna lingua (escluse quelle comuni a più lingue)
+PAROLE = {
+    "it": set("""il di che è per non della del delle dei degli nel nella sono ho ha molto alla al gli
+        anche più solo perfetta perfetto perfettamente funzionante funziona usata usato condizioni ottime
+        ottimo spedizione prezzo mai come questo questa vendo ancora garanzia scatola originale tutto
+        nessun nessuno graffi mesi anno pochi utilizzata acquistata cambio upgrade venduta""".split()),
+    "fr": set("""le et est les des pour avec une je vends vend très état bon bonne parfait pas du carte
+        graphique sans jamais boîte fonctionne utilisé achetée mois aucun aucune rien dire""".split()),
+    "de": set("""der die das und ist mit nicht ich ein eine für sehr guter gutem zustand grafikkarte
+        verkaufe keine auch wurde funktioniert originalverpackung""".split()),
+    "es": set("""el y es para muy estado tarjeta gráfica funciona perfecto sin caja nunca está uso los las""".split()),
+    "en": set("""the and is with for of very condition card works working used never box great it""".split()),
+}
+MIN_PAROLE_LINGUA = 8  # sotto questa lunghezza la descrizione non basta per giudicare
+
+
+def descrizione_italiana(testo: str) -> bool | None:
+    """True/False se la lingua è riconoscibile, None se il testo è troppo corto o ambiguo.
+    Euristica: conta le parole tipiche di ogni lingua; è "non italiana" solo se un'altra
+    lingua ha almeno 2 parole riconosciute e più dell'italiano."""
+    parole = re.findall(r"[a-zà-öø-ÿ]+", (testo or "").lower())
+    if len(parole) < MIN_PAROLE_LINGUA:
+        return None
+    conti = {lingua: sum(w in voc for w in parole) for lingua, voc in PAROLE.items()}
+    altra = max(v for k, v in conti.items() if k != "it")
+    if altra >= 2 and altra > conti["it"]:
+        return False
+    if conti["it"] >= 2:
+        return True
+    return None
+
+
+def totale_vinted(a: Annuncio) -> float:
+    """Costo reale per l'acquirente: articolo + commissione Vinted (già in a.totale) + spedizione minima."""
+    sped = a.spedizione_min if a.spedizione_min is not None else SPEDIZIONE_VINTED_STIMATA
+    return round(a.totale + sped, 2)
+
+
+def segnali_vinted(a: Annuncio, rif_nuovo: float | None) -> list[str]:
+    """Segnali ⚠️ aggiuntivi per Vinted (non cambiano l'etichetta)."""
+    if a.fonte != "Vinted":
+        return []
+    s = []
+    if a.feedback == 0:
+        s.append("venditore senza recensioni (0)")
+    if (rif_nuovo and a.condizione.lower().startswith("nuovo")
+            and totale_vinted(a) < rif_nuovo * NUOVO_DA_USATO):
+        s.append("nuovo a prezzo da usato")
+    if descrizione_italiana(a.descrizione) is False:
+        s.append("descrizione non in italiano")
+    if a.foto == 1:
+        s.append("una sola foto")
     return s
