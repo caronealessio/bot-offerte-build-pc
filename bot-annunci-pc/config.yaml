@@ -34,7 +34,8 @@ negozi:
 
 # --- Frequenze ---------------------------------------------------------
 frequenze:
-  nuovo_ogni_ore: 2           # quanto spesso rileggere Trovaprezzi
+  nuovo_ogni_ore: 2           # quanto spesso rileggere il nuovo (Idealo)
+  trovaprezzi_ogni_ore: 8     # Trovaprezzi più di rado: blocca (DataDome) se lo si chiama troppo
   riepilogo_settimanale: lunedi
 
 # --- Parole che scartano un annuncio (titolo o descrizione) -----------

@@ -38,6 +38,7 @@ class Esecuzione:
         self.esiti: dict[str, list[bool]] = {}  # fonte -> esiti delle richieste
         self.errori_txt: dict[str, str] = {}
         self.aliexpress: dict[str, list[Annuncio]] = {}  # pid -> offerte AliExpress viste su Idealo
+        self.trovaprezzi_bloccato = False  # dopo un 403 non si insiste per il resto del giro
 
     # ------------------------------------------------------------------
     def _esito(self, fonte: str, ok: bool, err: str = ""):
@@ -56,6 +57,17 @@ class Esecuzione:
         ore = (datetime.now(ROMA) - datetime.fromisoformat(ultimo)).total_seconds() / 3600
         return ore >= self.cfg["frequenze"]["nuovo_ogni_ore"] - 0.1
 
+    def _deve_leggere_trovaprezzi(self, pid: str) -> bool:
+        """Trovaprezzi ha una frequenza sua (più bassa) e si salta per il resto del giro se blocca."""
+        if self.trovaprezzi_bloccato:
+            return False
+        ultimo = self.stato.get_meta(f"trovaprezzi_ts_{pid}")
+        if not ultimo:
+            return True
+        ogni = self.cfg["frequenze"].get("trovaprezzi_ogni_ore", self.cfg["frequenze"]["nuovo_ogni_ore"])
+        ore = (datetime.now(ROMA) - datetime.fromisoformat(ultimo)).total_seconds() / 3600
+        return ore >= ogni - 0.1
+
     # ------------------------------------------------------------------
     def nuovo(self, p: dict):
         pid = p["id"]
@@ -63,7 +75,8 @@ class Esecuzione:
             return
         offerte = []
         riuscite = 0
-        if p.get("trovaprezzi"):
+        if p.get("trovaprezzi") and self._deve_leggere_trovaprezzi(pid):
+            self.stato.set_meta(f"trovaprezzi_ts_{pid}", ora_iso())
             try:
                 offerte += trovaprezzi.cerca(self.http, p["trovaprezzi"])
                 self._esito("Trovaprezzi", True)
@@ -71,6 +84,9 @@ class Esecuzione:
             except Exception as e:  # noqa: BLE001
                 self._esito("Trovaprezzi", False, str(e))
                 print(f"[{pid}] Trovaprezzi errore: {e}")
+                if "403" in str(e):
+                    self.trovaprezzi_bloccato = True
+                    print("Trovaprezzi blocca (403): salto le altre pagine in questo giro")
         q_idealo = p.get("idealo") or (p.get("subito") or [None])[0]
         if q_idealo:
             try:

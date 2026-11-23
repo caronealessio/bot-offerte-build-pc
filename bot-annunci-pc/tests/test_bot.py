@@ -4,6 +4,7 @@ Esegui con:  python -m pytest -q   (oppure  python tests/test_bot.py)
 import json
 import sys
 import tempfile
+from datetime import datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -272,6 +273,42 @@ def test_giro_completo(monkeypatch=None):
         assert tg.inviati == 1
     assert M.Esecuzione(CFG, None, None).budget(PROD["r7_5800x3d"]) == 250
     assert M.Esecuzione(CFG, None, None).budget(PROD["ddr4_32_3200"]) == 180
+
+
+def test_trovaprezzi_diradato_e_403():
+    """Trovaprezzi ha una frequenza sua; dopo un 403 non si insiste nello stesso giro."""
+    chiamate = []
+
+    def tp_403(http, url):
+        chiamate.append(url)
+        raise RuntimeError(f"HTTP 403 per {url}")
+
+    orig_tp, orig_id = trovaprezzi.cerca, idealo.cerca
+    trovaprezzi.cerca = tp_403
+    idealo.cerca = lambda http, q: []
+    try:
+        cfg = dict(CFG)
+        prodotti = [PROD["rx9060xt16"], PROD["r7_5800x3d"]]
+        with tempfile.TemporaryDirectory() as d:
+            stato = Stato(Path(d) / "stato.json")
+            run = M.Esecuzione(cfg, stato, Telegram(dry_run=True))
+            for p in prodotti:
+                run.nuovo(p)
+            assert len(chiamate) == 1                       # il secondo prodotto non chiama Trovaprezzi
+            # giro successivo dopo 2 ore: Idealo sì, Trovaprezzi no (ogni 8 ore)
+            due_ore_fa = (datetime.now(M.ROMA) - timedelta(hours=2)).isoformat()
+            stato.set_meta("nuovo_ts_rx9060xt16", due_ore_fa)
+            stato.set_meta("trovaprezzi_ts_rx9060xt16", due_ore_fa)
+            M.Esecuzione(cfg, stato, Telegram(dry_run=True)).nuovo(PROD["rx9060xt16"])
+            assert len(chiamate) == 1
+            # dopo 8 ore si riprova
+            otto_ore_fa = (datetime.now(M.ROMA) - timedelta(hours=8)).isoformat()
+            stato.set_meta("nuovo_ts_rx9060xt16", otto_ore_fa)
+            stato.set_meta("trovaprezzi_ts_rx9060xt16", otto_ore_fa)
+            M.Esecuzione(cfg, stato, Telegram(dry_run=True)).nuovo(PROD["rx9060xt16"])
+            assert len(chiamate) == 2
+    finally:
+        trovaprezzi.cerca, idealo.cerca = orig_tp, orig_id
 
 
 if __name__ == "__main__":
