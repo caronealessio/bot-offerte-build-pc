@@ -83,6 +83,47 @@ def valuta_usato(a: Annuncio, rif: Riferimenti, regole: dict) -> tuple[bool, str
     return False, "", None
 
 
+# --- Prodotti a "target" (telefoni): solo nuovo o ricondizionato eccellente ---------
+EBAY_NUOVO = {"1000", "1500"}             # Nuovo, Nuovo: altro
+EBAY_RICONDIZIONATO = {"2000", "2010"}    # Ricondizionato certificato, Ricondizionato - Eccellente
+_COME_NUOVO = r"come nuovo|comme neuf|wie neu|como nuevo|like new"
+_NUOVO = r"\b(nuovo|neuf|neu|nuevo|new)\b"
+_RICOND_BASSO = r"grado\s?[bc]\b|\bbuono\b|buone condizioni|discret|segni|graffi"
+
+
+def stato_prodotto(a: Annuncio) -> str | None:
+    """'nuovo', 'ricondizionato' (eccellente) oppure None se l'annuncio non rientra."""
+    if a.fonte == "eBay":
+        if a.condizione_id in EBAY_NUOVO:
+            return "nuovo"
+        if a.condizione_id in EBAY_RICONDIZIONATO:
+            return "ricondizionato"
+        return None
+    if a.fonte == "AliExpress":
+        return None  # telefoni "nuovi" sotto prezzo da venditori esteri: troppi falsi
+    testo = (a.titolo + " " + a.descrizione).lower()
+    cond = a.condizione.strip().lower()
+    nuovo = bool(re.search(_NUOVO, cond)) and not re.search(_COME_NUOVO, cond)
+    if re.search(r"ricondizionat|refurbish|reconditionn|generalüberholt|reacondicionad", testo):
+        if (nuovo or re.search(_COME_NUOVO, cond)) and not re.search(_RICOND_BASSO, testo):
+            return "ricondizionato"
+        return None
+    return "nuovo" if nuovo else None
+
+
+def valuta_target(a: Annuncio, stato: str, target: dict, rif: Riferimenti, regole: dict):
+    """Avvisa per qualsiasi annuncio sotto il target della sua condizione.
+    Ritorna (da_avvisare, etichetta, rapporto_sul_nuovo)."""
+    limite = target.get(stato)
+    if not limite or a.totale > limite:
+        return False, "", None
+    r = a.totale / rif.rif_nuovo if rif.rif_nuovo else None
+    if r is not None and r < regole["soglia_truffa"]:
+        return True, "🔴 POSSIBILE TRUFFA", r
+    nome = "Nuovo" if stato == "nuovo" else "Ricondizionato eccellente"
+    return True, f"🎯 {nome} sotto target ({limite:.0f} €)", r
+
+
 def segnali_venditore(a: Annuncio) -> list[str]:
     s = []
     if a.fonte != "Vinted" and a.feedback is not None and a.feedback < 10:

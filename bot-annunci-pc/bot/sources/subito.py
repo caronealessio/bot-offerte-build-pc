@@ -8,7 +8,7 @@ from bs4 import BeautifulSoup
 
 from ..common import Annuncio, Http, euro
 
-URL = "https://www.subito.it/annunci-italia/vendita/informatica/?q={q}&order=datedesc"
+URL = "https://www.subito.it/annunci-italia/vendita/{cat}/?q={q}&order=datedesc"
 
 
 def _feature(item: dict, uri: str) -> str | None:
@@ -62,6 +62,6 @@ def parse(html: str) -> list[Annuncio]:
     return out
 
 
-def cerca(http: Http, query: str) -> list[Annuncio]:
-    r = http.get(URL.format(q=quote_plus(query)))
+def cerca(http: Http, query: str, categoria: str = "informatica") -> list[Annuncio]:
+    r = http.get(URL.format(cat=categoria, q=quote_plus(query)))
     return parse(r.text)

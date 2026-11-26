@@ -19,9 +19,17 @@ regole:
 # Sopra questa cifra non arriva nessun avviso, né per l'usato né per il nuovo.
 # Un prodotto può avere un suo "budget:" che sostituisce questo.
 budget:
-  gpu: 500
+  gpu: 550
   cpu: 250
   ram: 180
+
+# --- Target per condizione (telefoni, spedizione inclusa) ---------------
+# Avviso per QUALSIASI annuncio sotto la cifra della sua condizione.
+# Tutto il resto (usato normale, ricondizionato "ottimo"/"buono") viene ignorato.
+target:
+  telefono:
+    nuovo: 450
+    ricondizionato: 350     # solo "Ricondizionato - Eccellente/certificato" (eBay) o "come nuovo" (Subito, Vinted)
 
 # --- Filtri sui negozi (per calcolare il prezzo del nuovo) ------------
 negozi:
@@ -79,6 +87,7 @@ sospetto_se_contiene:
 # escludi: espressioni che NON devono comparire nel titolo
 # subito / ebay: testi di ricerca
 # trovaprezzi: pagina offerte (ordinata per prezzo totale)
+# attivo: false -> prodotto ignorato dal bot (togli la riga per riattivarlo)
 prodotti:
 
   # ---------------- SCHEDE VIDEO ----------------
@@ -169,6 +178,7 @@ prodotti:
   - id: ddr4_32_3600
     nome: "DDR4 32GB (2x16) 3600 CL18 o meglio"
     tipo: ram
+    attivo: false             # già acquistato (26/11/2026)
     tutti: ["ddr4", "3600", "(2\\s?x\\s?16|16\\s?gb?\\s?x\\s?2|16\\s?x\\s?2)"]
     escludi: ["so-?dimm", "laptop", "notebook", "portatil", "ddr5", "4\\s?x\\s?8", "2\\s?x\\s?8\\b"]
     cl_max: 18
@@ -179,6 +189,7 @@ prodotti:
   - id: ddr4_32_3200
     nome: "DDR4 32GB (2x16) 3200 CL16"
     tipo: ram
+    attivo: false             # già acquistato (26/11/2026)
     tutti: ["ddr4", "3200", "(2\\s?x\\s?16|16\\s?gb?\\s?x\\s?2|16\\s?x\\s?2)"]
     escludi: ["so-?dimm", "laptop", "notebook", "portatil", "ddr5", "4\\s?x\\s?8", "2\\s?x\\s?8\\b"]
     cl_max: 16
@@ -190,6 +201,7 @@ prodotti:
   - id: r7_5700x3d
     nome: "Ryzen 7 5700X3D"
     tipo: cpu
+    attivo: false             # già acquistato (26/11/2026)
     tutti: ["5700\\s?x3d"]
     escludi: ["\\bpc\\b", "computer", "bundle", "kit", "scheda madre", "\\bb[45]50", "\\bx[45]70", "rtx", "\\brx\\b", "gtx"]
     subito: ["5700x3d"]
@@ -199,8 +211,153 @@ prodotti:
   - id: r7_5800x3d
     nome: "Ryzen 7 5800X3D"
     tipo: cpu
+    attivo: false             # già acquistato (26/11/2026)
     tutti: ["5800\\s?x3d"]
     escludi: ["\\bpc\\b", "computer", "bundle", "kit", "scheda madre", "\\bb[45]50", "\\bx[45]70", "rtx", "\\brx\\b", "gtx"]
     subito: ["5800x3d"]
     ebay: "ryzen 7 5800x3d"
     trovaprezzi: "https://www.trovaprezzi.it/prezzo_processori_ryzen_7_5800x3d.aspx?sort=prezzo_totale"
+
+  # ---------------- IPHONE (dal 15 in poi) ----------------
+  # Solo NUOVO o RICONDIZIONATO ECCELLENTE. Le cifre sono in target -> telefono (in alto)
+  # Prezzo del nuovo solo da Idealo: niente Trovaprezzi, che blocca se chiamato troppo
+
+  - id: iphone15
+    nome: "iPhone 15"
+    tipo: telefono
+    tutti: ["iphone\\s?15(?!\\s?(pro|plus|\\+))"]
+    escludi: ["\\bpro\\b", "\\bplus\\b", "\\bmax\\b"]
+    subito_categoria: telefonia
+    subito: ["iphone 15"]
+    ebay: "apple iphone 15"
+    ebay_condizioni: "1000|1500|2000|2010"   # nuovo, nuovo altro, ricondizionato certificato/eccellente
+
+  - id: iphone15plus
+    nome: "iPhone 15 Plus"
+    tipo: telefono
+    tutti: ["iphone\\s?15\\s?(plus|\\+)"]
+    escludi: ["\\bpro\\b"]
+    subito_categoria: telefonia
+    subito: ["iphone 15 plus"]
+    ebay: "apple iphone 15 plus"
+    ebay_condizioni: "1000|1500|2000|2010"   # nuovo, nuovo altro, ricondizionato certificato/eccellente
+
+  - id: iphone15pro
+    nome: "iPhone 15 Pro"
+    tipo: telefono
+    tutti: ["iphone\\s?15\\s?pro"]
+    escludi: ["\\bmax\\b"]
+    subito_categoria: telefonia
+    subito: ["iphone 15 pro"]
+    ebay: "apple iphone 15 pro"
+    ebay_condizioni: "1000|1500|2000|2010"   # nuovo, nuovo altro, ricondizionato certificato/eccellente
+
+  - id: iphone15promax
+    nome: "iPhone 15 Pro Max"
+    tipo: telefono
+    tutti: ["iphone\\s?15\\s?pro\\s?max"]
+    escludi: []
+    subito_categoria: telefonia
+    subito: ["iphone 15 pro max"]
+    ebay: "apple iphone 15 pro max"
+    ebay_condizioni: "1000|1500|2000|2010"   # nuovo, nuovo altro, ricondizionato certificato/eccellente
+
+  - id: iphone16e
+    nome: "iPhone 16e"
+    tipo: telefono
+    tutti: ["iphone\\s?16\\s?e\\b"]
+    escludi: []
+    subito_categoria: telefonia
+    subito: ["iphone 16e"]
+    ebay: "apple iphone 16e"
+    ebay_condizioni: "1000|1500|2000|2010"   # nuovo, nuovo altro, ricondizionato certificato/eccellente
+
+  - id: iphone16
+    nome: "iPhone 16"
+    tipo: telefono
+    tutti: ["iphone\\s?16(?!\\s?(e\\b|pro|plus|\\+))"]
+    escludi: ["\\bpro\\b", "\\bplus\\b", "\\bmax\\b"]
+    subito_categoria: telefonia
+    subito: ["iphone 16"]
+    ebay: "apple iphone 16"
+    ebay_condizioni: "1000|1500|2000|2010"   # nuovo, nuovo altro, ricondizionato certificato/eccellente
+
+  - id: iphone16plus
+    nome: "iPhone 16 Plus"
+    tipo: telefono
+    tutti: ["iphone\\s?16\\s?(plus|\\+)"]
+    escludi: ["\\bpro\\b"]
+    subito_categoria: telefonia
+    subito: ["iphone 16 plus"]
+    ebay: "apple iphone 16 plus"
+    ebay_condizioni: "1000|1500|2000|2010"   # nuovo, nuovo altro, ricondizionato certificato/eccellente
+
+  - id: iphone16pro
+    nome: "iPhone 16 Pro"
+    tipo: telefono
+    tutti: ["iphone\\s?16\\s?pro"]
+    escludi: ["\\bmax\\b"]
+    subito_categoria: telefonia
+    subito: ["iphone 16 pro"]
+    ebay: "apple iphone 16 pro"
+    ebay_condizioni: "1000|1500|2000|2010"   # nuovo, nuovo altro, ricondizionato certificato/eccellente
+
+  - id: iphone16promax
+    nome: "iPhone 16 Pro Max"
+    tipo: telefono
+    tutti: ["iphone\\s?16\\s?pro\\s?max"]
+    escludi: []
+    subito_categoria: telefonia
+    subito: ["iphone 16 pro max"]
+    ebay: "apple iphone 16 pro max"
+    ebay_condizioni: "1000|1500|2000|2010"   # nuovo, nuovo altro, ricondizionato certificato/eccellente
+
+  - id: iphone17e
+    nome: "iPhone 17e"
+    tipo: telefono
+    tutti: ["iphone\\s?17\\s?e\\b"]
+    escludi: []
+    subito_categoria: telefonia
+    subito: ["iphone 17e"]
+    ebay: "apple iphone 17e"
+    ebay_condizioni: "1000|1500|2000|2010"   # nuovo, nuovo altro, ricondizionato certificato/eccellente
+
+  - id: iphone17
+    nome: "iPhone 17"
+    tipo: telefono
+    tutti: ["iphone\\s?17(?!\\s?(e\\b|pro|plus|\\+|air))"]
+    escludi: ["\\bpro\\b", "\\bmax\\b", "\\bair\\b"]
+    subito_categoria: telefonia
+    subito: ["iphone 17"]
+    ebay: "apple iphone 17"
+    ebay_condizioni: "1000|1500|2000|2010"   # nuovo, nuovo altro, ricondizionato certificato/eccellente
+
+  - id: iphoneair
+    nome: "iPhone Air"
+    tipo: telefono
+    tutti: ["iphone\\s?(17\\s?)?air"]
+    escludi: []
+    subito_categoria: telefonia
+    subito: ["iphone air"]
+    ebay: "apple iphone air"
+    ebay_condizioni: "1000|1500|2000|2010"   # nuovo, nuovo altro, ricondizionato certificato/eccellente
+
+  - id: iphone17pro
+    nome: "iPhone 17 Pro"
+    tipo: telefono
+    tutti: ["iphone\\s?17\\s?pro"]
+    escludi: ["\\bmax\\b"]
+    subito_categoria: telefonia
+    subito: ["iphone 17 pro"]
+    ebay: "apple iphone 17 pro"
+    ebay_condizioni: "1000|1500|2000|2010"   # nuovo, nuovo altro, ricondizionato certificato/eccellente
+
+  - id: iphone17promax
+    nome: "iPhone 17 Pro Max"
+    tipo: telefono
+    tutti: ["iphone\\s?17\\s?pro\\s?max"]
+    escludi: []
+    subito_categoria: telefonia
+    subito: ["iphone 17 pro max"]
+    ebay: "apple iphone 17 pro max"
+    ebay_condizioni: "1000|1500|2000|2010"   # nuovo, nuovo altro, ricondizionato certificato/eccellente

@@ -64,21 +64,26 @@ def parse(data: dict) -> list[Annuncio]:
             feedback=seller.get("feedbackScore"),
             feedback_pct=float(pct) if pct not in (None, "") else None,
             condizione=it.get("condition", ""),
+            condizione_id=str(it.get("conditionId", "") or ""),
             descrizione=" ".join(it.get("buyingOptions", []) or []),
         ))
     return out
 
 
-def cerca(http: Http, query: str) -> list[Annuncio]:
+def cerca(http: Http, query: str, condizioni: str = "") -> list[Annuncio]:
+    """condizioni: codici eBay separati da | (es. "1000|1500|2000|2010"); vuoto = tutte."""
     token = _get_token(http)
+    # solo "Compralo subito", spedizione in Italia
+    filtro = "buyingOptions:{FIXED_PRICE},deliveryCountry:IT,itemLocationCountry:IT"
+    if condizioni:
+        filtro += ",conditionIds:{" + condizioni + "}"
     r = http.get(
         SEARCH_URL,
         params={
             "q": query,
             "limit": "50",
             "sort": "newlyListed",
-            # solo "Compralo subito", spedizione in Italia
-            "filter": "buyingOptions:{FIXED_PRICE},deliveryCountry:IT,itemLocationCountry:IT",
+            "filter": filtro,
         },
         headers={
             "Authorization": f"Bearer {token}",

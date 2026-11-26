@@ -18,7 +18,7 @@ import yaml
 from .common import Annuncio, Http, fmt_euro
 from .matching import corrisponde, da_scartare, richiesti_ok, segnali_sospetti
 from .prezzi import (calcola_riferimenti, migliore_offerta, segnali_venditore, segnali_vinted,
-                     totale_vinted, valuta_usato)
+                     stato_prodotto, totale_vinted, valuta_target, valuta_usato)
 from .sources import ebay, idealo, subito, trovaprezzi, vinted
 from .storico import ROMA, Stato, oggi, ora_iso
 from .telegram import Telegram, esc
@@ -27,6 +27,11 @@ ROOT = Path(__file__).resolve().parent.parent
 MAX_AVVISI_PER_PRODOTTO = 8
 MAX_AVVISI_PRIMO_GIRO = 3
 SOGLIA_ERRORI = 3  # esecuzioni consecutive fallite prima di avvisare
+
+
+def attivi(cfg: dict) -> list[dict]:
+    """Prodotti da cercare: quelli con "attivo: false" vengono saltati."""
+    return [p for p in cfg["prodotti"] if p.get("attivo", True)]
 
 
 class Esecuzione:
@@ -51,6 +56,11 @@ class Esecuzione:
     def budget(self, p: dict) -> float | None:
         """Spesa massima (spedizione inclusa): sopra non si avvisa."""
         return p.get("budget") or (self.cfg.get("budget") or {}).get(p.get("tipo"))
+
+    def target(self, p: dict) -> dict | None:
+        """Target per condizione ({'nuovo': 450, 'ricondizionato': 350}): si avvisa per
+        qualsiasi annuncio sotto la cifra, senza guardare mediane e tetti."""
+        return p.get("target") or (self.cfg.get("target") or {}).get(p.get("tipo"))
 
     def _deve_aggiornare_nuovo(self, pid: str) -> bool:
         ultimo = self.stato.get_meta(f"nuovo_ts_{pid}")
@@ -118,7 +128,12 @@ class Esecuzione:
         print(f"[{pid}] nuovo: {best.totale} € da {best.negozio} ({fonte})")
 
         motivo = None
-        if med_prec and best.totale <= med_prec * self.regole["nuovo_calo"]:
+        target = self.target(p)
+        if target:
+            # prodotti a target: avviso solo se il nuovo scende sotto il target del nuovo
+            if target.get("nuovo") and best.totale <= target["nuovo"]:
+                motivo = f"sotto il tuo target di {fmt_euro(target['nuovo'])}"
+        elif med_prec and best.totale <= med_prec * self.regole["nuovo_calo"]:
             motivo = f"-{(1 - best.totale / med_prec) * 100:.0f}% rispetto alla mediana a 30 giorni ({fmt_euro(med_prec)})"
         elif (min_storico and giorni >= self.regole["min_giorni_storico_nuovo"]
               and best.totale < min_storico):
@@ -148,7 +163,7 @@ class Esecuzione:
         trovati: dict[str, Annuncio] = {}
         for q in p.get("subito", []):
             try:
-                for a in subito.cerca(self.http, q):
+                for a in subito.cerca(self.http, q, p.get("subito_categoria", "informatica")):
                     trovati[a.chiave] = a
                 self._esito("Subito", True)
             except Exception as e:  # noqa: BLE001
@@ -166,7 +181,7 @@ class Esecuzione:
             trovati[a.chiave] = a
         if p.get("ebay") and ebay.configurato():
             try:
-                for a in ebay.cerca(self.http, p["ebay"]):
+                for a in ebay.cerca(self.http, p["ebay"], p.get("ebay_condizioni", "")):
                     trovati[a.chiave] = a
                 self._esito("eBay", True)
             except Exception as e:  # noqa: BLE001
@@ -213,8 +228,11 @@ class Esecuzione:
         rif_nuovo = self.stato.mediana_nuovo(pid, self.regole["giorni_mediana"]) or self.stato.nuovo_oggi(pid)
         # sotto il 15% del nuovo non è mai il prodotto: scatole, cavi, accessori
         minimo = max(20, rif_nuovo * self.regole.get("minimo_su_nuovo", 0.15)) if rif_nuovo else 20
+        target = self.target(p)
         annunci = []
         for a in self._raccogli_usato(p):
+            if target and not stato_prodotto(a):  # né nuovo né ricondizionato eccellente
+                continue
             if not corrisponde(p, a.titolo):
                 continue
             if not richiesti_ok(p, a.titolo + " " + a.descrizione):  # es. "16GB" non indicato
@@ -241,8 +259,12 @@ class Esecuzione:
                     continue
                 ribasso = prec
             self.stato.segna_visto(a.chiave, a.totale)
-            avvisa, etichetta, rapporto = valuta_usato(a, rif, self.regole)
-            if avvisa and (not budget or a.totale <= budget):
+            if target:
+                avvisa, etichetta, rapporto = valuta_target(a, stato_prodotto(a), target, rif, self.regole)
+            else:
+                avvisa, etichetta, rapporto = valuta_usato(a, rif, self.regole)
+                avvisa = avvisa and (not budget or a.totale <= budget)
+            if avvisa:
                 da_inviare.append((a, etichetta, rapporto, ribasso))
 
         da_inviare.sort(key=lambda x: x[0].totale)
@@ -255,7 +277,7 @@ class Esecuzione:
             self.tg.invia(f"ℹ️ {esc(p['nome'])}: altri {len(da_inviare) - limite} annunci sotto soglia non mostrati.")
         self.stato.set_meta(f"init_{pid}", oggi())
         print(f"[{pid}] usato: {len(annunci)} annunci validi, {len(da_inviare)} avvisi, "
-              f"tetto {rif.tetto_usato}, budget {budget}")
+              f"tetto {rif.tetto_usato}, " + (f"target {target}" if target else f"budget {budget}"))
 
     def _msg_usato(self, p, a: Annuncio, etichetta, rapporto, ribasso, rif) -> str:
         if a.spedizione is None:
@@ -326,8 +348,15 @@ class Esecuzione:
     def riepilogo(self, iniziale: bool = False):
         titolo = "🤖 <b>Bot attivo!</b> Riferimenti di partenza:" if iniziale else "🗓️ <b>Riepilogo settimanale</b>"
         righe = [titolo, ""]
-        for p in self.cfg["prodotti"]:
+        for p in attivi(self.cfg):
             rif = self.riferimenti(p["id"])
+            target = self.target(p)
+            if target:
+                righe.append(
+                    f"<b>{esc(p['nome'])}</b>: nuovo {fmt_euro(rif.nuovo_oggi)} · target nuovo "
+                    f"<b>{fmt_euro(target.get('nuovo'))}</b> · ricondizionato <b>{fmt_euro(target.get('ricondizionato'))}</b>"
+                )
+                continue
             righe.append(
                 f"<b>{esc(p['nome'])}</b>: nuovo {fmt_euro(rif.nuovo_oggi)} · "
                 f"mediana nuovo {fmt_euro(rif.mediana_nuovo)} · mediana usato {fmt_euro(rif.mediana_usato)} · "
@@ -373,7 +402,7 @@ def main(argv=None) -> int:
     run = Esecuzione(cfg, stato, tg)
     primo_avvio = not stato.get_meta("primo_avvio")
 
-    for p in cfg["prodotti"]:
+    for p in attivi(cfg):
         try:
             run.nuovo(p)
             run.usato(p)

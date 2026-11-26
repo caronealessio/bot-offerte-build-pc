@@ -231,7 +231,7 @@ def test_giro_completo(monkeypatch=None):
     ])
     tp_page = "<ul>" + tp_li("ASUS Dual RX 9060 XT 16GB", "Eprice", "550,00 €") + \
               tp_li("RX 9060 XT 16GB", "eBay", "450,00 €") + "</ul>"
-    subito.cerca = lambda http, q: subito.parse(sub_page)
+    subito.cerca = lambda http, q, cat="informatica": subito.parse(sub_page)
     trovaprezzi.cerca = lambda http, url: trovaprezzi.parse(tp_page)
     vinted.cerca = lambda http, q: []
     idealo.cerca = lambda http, q: []
@@ -395,7 +395,7 @@ def test_giro_vinted_segnali_e_blocco():
     Dopo un 403 sulla pagina annuncio non si insiste per il resto del giro."""
     tp_page = "<ul>" + tp_li("ASUS Dual RX 9060 XT 16GB", "Eprice", "550,00 €") + "</ul>"
     orig = (subito.cerca, trovaprezzi.cerca, vinted.cerca, idealo.cerca, vinted.dettagli)
-    subito.cerca = lambda http, q: []
+    subito.cerca = lambda http, q, cat="informatica": []
     trovaprezzi.cerca = lambda http, url: trovaprezzi.parse(tp_page)
     idealo.cerca = lambda http, q: []
     vinted.cerca = lambda http, q: [vinted_ad(360.0, "Nuovo con cartellino")]
@@ -435,6 +435,97 @@ def test_giro_vinted_segnali_e_blocco():
             assert chiamate == ["555"]
     finally:
         subito.cerca, trovaprezzi.cerca, vinted.cerca, idealo.cerca, vinted.dettagli = orig
+
+
+def test_prodotti_attivi():
+    ids = [p["id"] for p in M.attivi(CFG)]
+    assert "rx9060xt16" in ids and "iphone15" in ids
+    assert "r7_5700x3d" not in ids and "ddr4_32_3600" not in ids   # CPU e RAM già acquistate
+
+
+def test_matching_iphone():
+    casi = {
+        "Apple iPhone 15 128GB nero sigillato": "iphone15", "iPhone 15 Pro Max 256gb": "iphone15promax",
+        "iPhone 15 Pro 128 GB": "iphone15pro", "iphone 15 plus 256": "iphone15plus",
+        "iPhone 16e 128GB": "iphone16e", "iPhone 16 128gb nuovo": "iphone16", "iPhone16 Pro": "iphone16pro",
+        "iPhone Air 256GB": "iphoneair", "iPhone 17 Air": "iphoneair", "iPhone 17 256GB": "iphone17",
+        "iPhone 17e": "iphone17e", "iPhone 17 Pro Max 1TB": "iphone17promax", "iPhone 15 sbloccato": "iphone15",
+        "Cover iPhone 15 Pro": None, "iPhone 15 bloccato icloud": None, "iPhone 14 Pro": None,
+        "Coque iPhone 16": None,
+    }
+    telefoni = [p for p in CFG["prodotti"] if p["tipo"] == "telefono"]
+    for titolo, atteso in casi.items():
+        trovati = [p["id"] for p in telefoni if corrisponde(p, titolo)]
+        assert trovati == ([atteso] if atteso else []), (titolo, trovati)
+
+
+def test_stato_prodotto():
+    from bot.prezzi import stato_prodotto
+    e = lambda cid: Annuncio("eBay", "1", "iPhone 15", 300, 0, "u", condizione_id=cid)  # noqa: E731
+    assert stato_prodotto(e("1000")) == "nuovo"
+    assert stato_prodotto(e("2010")) == "ricondizionato"
+    assert stato_prodotto(e("2020")) is None       # ricondizionato "ottimo": escluso
+    assert stato_prodotto(e("3000")) is None       # usato
+    v = lambda cond, desc="": Annuncio("Vinted", "1", "iPhone 15", 300, 0, "u", condizione=cond, descrizione=desc)  # noqa: E731
+    assert stato_prodotto(v("Nuovo con cartellino")) == "nuovo"
+    assert stato_prodotto(v("Nuovo senza cartellino")) == "nuovo"
+    assert stato_prodotto(v("Ottime condizioni")) is None
+    assert stato_prodotto(v("Ottime condizioni", "ricondizionato")) is None
+    assert stato_prodotto(Annuncio("AliExpress", "1", "iPhone 15", 300, 0, "u", condizione="Nuovo (via Idealo)")) is None
+
+
+def test_parser_ebay_condizione():
+    data = {"itemSummaries": [{"itemId": "v1|2|0", "title": "Apple iPhone 15", "conditionId": "2010",
+                               "price": {"value": "340.00", "currency": "EUR"}, "itemWebUrl": "u"}]}
+    assert ebay.parse(data)[0].condizione_id == "2010"
+
+
+def test_giro_iphone_target():
+    """Nuovo <= 450, ricondizionato eccellente <= 350, tutto il resto ignorato."""
+    def it(i, titolo, prezzo, cond, body=""):
+        x = sub_item(i, titolo, prezzo, sped=None, body=body)
+        x["features"]["/item_condition"] = {"values": [{"key": "1", "value": cond}]}
+        return x
+    sub_page = subito_html([
+        it(30, "iPhone 15 128GB sigillato", 440, "Nuovo"),                                        # 🎯 nuovo
+        it(31, "iPhone 15 128GB", 460, "Nuovo"),                                                  # sopra 450
+        it(32, "iPhone 15 ricondizionato", 340, "Come nuovo", body="ricondizionato perfetto"),    # 🎯 ricond.
+        it(33, "iPhone 15 ricondizionato", 380, "Come nuovo", body="ricondizionato"),             # sopra 350
+        it(34, "iPhone 15 ricondizionato grado B", 300, "Come nuovo"),                            # grado B
+        it(35, "iPhone 15 usato", 300, "Ottimo"),                                                 # usato
+        it(36, "Cover iPhone 15", 25, "Nuovo"),                                                   # accessorio
+    ])
+    categorie = []
+    orig = (subito.cerca, trovaprezzi.cerca, vinted.cerca, idealo.cerca)
+    subito.cerca = lambda http, q, cat="informatica": categorie.append(cat) or subito.parse(sub_page)
+    idealo.cerca = lambda http, q: idealo.parse(idealo_html([idealo_item("Apple iPhone 15 128GB", 600, "Amazon.it")]))
+    vinted.cerca = lambda http, q: []
+
+    def no_tp(http, url):
+        raise AssertionError("gli iPhone non usano Trovaprezzi")
+    trovaprezzi.cerca = no_tp
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            run = M.Esecuzione(CFG, Stato(Path(d) / "stato.json"), Telegram(dry_run=True))
+            msgs = []
+            run.tg.invia = msgs.append
+            run.nuovo(PROD["iphone15"])            # 600 > 450: nessun avviso
+            assert msgs == []
+            run.usato(PROD["iphone15"])
+            assert len(msgs) == 2, msgs
+            assert msgs[0].startswith("🎯 Ricondizionato eccellente sotto target (350 €)")
+            assert msgs[1].startswith("🎯 Nuovo sotto target (450 €)")
+            assert categorie == ["telefonia"]
+        # nuovo sotto target su Idealo: avviso
+        idealo.cerca = lambda http, q: idealo.parse(idealo_html([idealo_item("Apple iPhone 15 128GB", 449, "Amazon.it")]))
+        with tempfile.TemporaryDirectory() as d:
+            run = M.Esecuzione(CFG, Stato(Path(d) / "stato.json"), Telegram(dry_run=True))
+            msgs = []
+            run.tg.invia = msgs.append
+            run.nuovo(PROD["iphone15"])
+            assert len(msgs) == 1 and "sotto il tuo target" in msgs[0]
+    finally:
+        subito.cerca, trovaprezzi.cerca, vinted.cerca, idealo.cerca = orig
 
 
 if __name__ == "__main__":

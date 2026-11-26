@@ -30,6 +30,16 @@ ESCLUSIONI_TIPO = {
     ],
     "ram": [],
     "cpu": [],
+    "telefono": [
+        # accessori e ricambi che citano il modello
+        r"cover", r"custodi", r"pellicol", r"vetro temperato", r"\bper iphone", r"\bfor iphone",
+        r"compatibil", r"caricator", r"\bcavo\b", r"magsafe", r"\bcase\b", r"ricambi", r"scocca",
+        r"\bcoques?\b", r"h[uü]lle\b", r"hoesje", r"\bfundas?\b", r"verre", r"protect", r"protezion",
+        # bloccati, ricondizionati di grado basso, finti
+        r"icloud", r"(?<!s)bloccat", r"grado\s?[bc]\b", r"\bdemo\b", r"replica", r"\bcopia\b",
+        # scatole vuote
+        r"^\W*(bo[iî]te|caja|caixa|karton|box|scatola|ovp)\b", r"empty box", r"\bvuota\b",
+    ],
 }
 
 
@@ -49,7 +59,8 @@ class Annuncio:
     feedback: int | None = None    # numero feedback (eBay)
     feedback_pct: float | None = None
     condizione: str = ""
-    foto: int | None = None        # numero di foto (Vinted, dalla pagina dell'annuncio)
+    condizione_id: str = ""        # codice condizione eBay (1000 nuovo, 2010 ricondizionato eccellente...)
+    foto: int | None = None       # numero di foto (Vinted, dalla pagina dell'annuncio)
     spedizione_min: float | None = None  # Vinted: spedizione più economica, NON inclusa in totale
 
     @property
