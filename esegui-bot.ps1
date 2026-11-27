@@ -2,7 +2,9 @@
 # Uso manuale:  powershell -ExecutionPolicy Bypass -File esegui-bot.ps1 [--dry-run]
 $ErrorActionPreference = 'Continue'
 $root = $PSScriptRoot
-$py = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python312\python.exe'
+# preferisce l'ambiente virtuale del progetto, poi Python 3.12 di sistema, poi quello nel PATH
+$py = Join-Path $root 'bot-annunci-pc\.venv\Scripts\python.exe'
+if (-not (Test-Path $py)) { $py = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python312\python.exe' }
 if (-not (Test-Path $py)) { $py = 'python' }
 
 $logs = Join-Path $root 'logs'
