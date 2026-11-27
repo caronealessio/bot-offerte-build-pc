@@ -86,29 +86,93 @@ def valuta_usato(a: Annuncio, rif: Riferimenti, regole: dict) -> tuple[bool, str
 # --- Prodotti a "target" (telefoni): solo nuovo o ricondizionato eccellente ---------
 EBAY_NUOVO = {"1000", "1500"}             # Nuovo, Nuovo: altro
 EBAY_RICONDIZIONATO = {"2000", "2010"}    # Ricondizionato certificato, Ricondizionato - Eccellente
+EBAY_USATO = {"3000"}                     # Usato
 _COME_NUOVO = r"come nuovo|comme neuf|wie neu|como nuevo|like new"
 _NUOVO = r"\b(nuovo|neuf|neu|nuevo|new)\b"
 _RICOND_BASSO = r"grado\s?[bc]\b|\bbuono\b|buone condizioni|discret|segni|graffi"
 
 
+# --- Lettura della descrizione: "nuovo" dichiarato ma in realtà usato -------------
+# Vinted è internazionale: IT, FR, ES, PT, DE, EN, NL.
+_USO_PAROLE = (r"(usat|utilizzat|utilis[eé]|benutzt|gebraucht|usad|used|gebruikt|aperto|ouvert|"
+               r"abiert|ge[öo]ffnet|graff|segni|rayur|kratz|ara[ñn]az|rallad|risc|scratch|ammacc|krassen)\w*")
+# "mai usato", "nessun graffio", "jamais utilisé", "sin arañazos", "never been used"...
+_NEGATO = (r"\b(mai|jamais|nie|nunca|never|not|non|sans|senza|nessun[oa]?|aucune?|sin|ning[uú]n[oa]?|"
+           r"keine?|ohne|sem|nenhum[a]?|zero|no|niente|nooit|geen)\b\s+(?:[\wàèéìòùäöüñç']+\s+){0,2}?" + _USO_PAROLE)
+_USATO_TESTO = [
+    ("dichiarato usato", r"\b(usat[oaie]|utilizzat[oaie]|utilis[ée]e?s?|gebraucht|benutzt|usad[oa]s?|used|"
+                         r"gebruikt|seconda mano|second hand|d'occasion|de uso|di utilizzo|mesi di vita|giorni di vita)\b"),
+    ("\"come nuovo\"", r"come nuov[oa]|pari al nuovo|comme neu(f|ve)|[ée]tat neuf|wie neu|neuwertig|"
+                       r"como nuev[oa]|como nov[oa]|like new|zo goed als nieuw"),
+    ("condizioni da usato", r"ottim[eo] (condizion|stato)|condizioni (perfette|ottime)|perfett[eo] (condizion|stato)|"
+                            r"buon[eo]? (condizion|stato)|(tr[eè]s )?bon [ée]tat|(parfait|excellent) [ée]tat|"
+                            r"(excellent|good|great|perfect|mint) condition|(muy )?buen estado|perfecto estado|"
+                            r"estado (impecable|perfecto)|(bom|[oó]timo) estado|(sehr )?gute[rn]? zustand|top zustand|"
+                            r"goede staat"),
+    ("segni d'uso", r"\b(graff|segni\b|rayur|kratz|ara[ñn]az|rallad|riscos?\b|scratch|ammacc|krassen)"),
+]
+_BATTERIA = [
+    r"(?:batter\w*|akku\w*|bater\w*|accu)\D{0,25}?(?<!\d)(\d{2,3})(?!\d)\s?(?:%|(?!\s?mah))",
+    r"(?<!\d)(\d{2,3})\s?%\s?(?:di |de |d'|der )?(?:batter|akku|bater|accu|salute|sant[ée]|health|capaci)",
+]
+# Telefoni usati e ricondizionati: batteria minima (il nuovo deve essere al 100%)
+BATTERIA_MIN_USATO = 98
+
+
+def batteria(testo: str) -> int | None:
+    """Percentuale di salute della batteria indicata nel testo (la più bassa), None se assente."""
+    t = re.sub(r"\s+", " ", (testo or "").lower())
+    valori = [int(m.group(1)) for rx in _BATTERIA for m in re.finditer(rx, t)]
+    valori = [v for v in valori if 50 <= v <= 100]
+    return min(valori) if valori else None
+
+
+def usato_da_testo(testo: str) -> str | None:
+    """Legge titolo + descrizione e dice perché un annuncio "nuovo" è in realtà usato
+    (es. "1 día de uso", "batteria 92%", "come nuovo", "qualche graffio"); None se non emerge nulla.
+    Le negazioni ("mai usato", "nessun graffio", "jamais ouvert") non contano."""
+    b = batteria(testo)
+    if b is not None and b < 100:
+        return f"batteria al {b}%"
+    t = re.sub(r"\s+", " ", (testo or "").lower())
+    t = re.sub(_NEGATO, " ", t)
+    for motivo, rx in _USATO_TESTO:
+        if re.search(rx, t):
+            return motivo
+    return None
+
+
 def stato_prodotto(a: Annuncio) -> str | None:
-    """'nuovo', 'ricondizionato' (eccellente) oppure None se l'annuncio non rientra."""
-    if a.fonte == "eBay":
-        if a.condizione_id in EBAY_NUOVO:
-            return "nuovo"
-        if a.condizione_id in EBAY_RICONDIZIONATO:
-            return "ricondizionato"
-        return None
+    """'nuovo', 'ricondizionato' (eccellente), 'usato' oppure None se l'annuncio non rientra.
+    Nuovo: condizione "Nuovo" e niente nel testo che lo smentisca (batteria sotto il 100%,
+    "usato", "come nuovo"...). Se smentito diventa usato. Usato e ricondizionato: scartati
+    se la batteria indicata è sotto il 98%; se non è indicata passano (con un ⚠️ nell'avviso)."""
     if a.fonte == "AliExpress":
         return None  # telefoni "nuovi" sotto prezzo da venditori esteri: troppi falsi
-    testo = (a.titolo + " " + a.descrizione).lower()
-    cond = a.condizione.strip().lower()
-    nuovo = bool(re.search(_NUOVO, cond)) and not re.search(_COME_NUOVO, cond)
-    if re.search(r"ricondizionat|refurbish|reconditionn|generalüberholt|reacondicionad", testo):
-        if (nuovo or re.search(_COME_NUOVO, cond)) and not re.search(_RICOND_BASSO, testo):
-            return "ricondizionato"
+    testo = a.titolo + " " + a.descrizione
+    if a.fonte == "eBay":
+        if a.condizione_id in EBAY_NUOVO:
+            stato = "nuovo"
+        elif a.condizione_id in EBAY_RICONDIZIONATO:
+            stato = "ricondizionato"
+        elif a.condizione_id in EBAY_USATO:
+            stato = "usato"
+        else:
+            return None
+    else:
+        cond = a.condizione.strip().lower()
+        nuovo = bool(re.search(_NUOVO, cond)) and not re.search(_COME_NUOVO, cond)
+        if re.search(r"ricondizionat|refurbish|reconditionn|generalüberholt|reacondicionad", testo.lower()):
+            eccellente = (nuovo or re.search(_COME_NUOVO, cond)) and not re.search(_RICOND_BASSO, testo.lower())
+            stato = "ricondizionato" if eccellente else "usato"
+        else:
+            stato = "nuovo" if nuovo else "usato"
+    b = batteria(testo)
+    if stato == "nuovo" and (b is not None and b < 100 or usato_da_testo(testo)):
+        stato = "usato"  # condizione "Nuovo" smentita dal testo dell'annuncio
+    if stato != "nuovo" and b is not None and b < BATTERIA_MIN_USATO:
         return None
-    return "nuovo" if nuovo else None
+    return stato
 
 
 def valuta_target(a: Annuncio, stato: str, target: dict, rif: Riferimenti, regole: dict):
@@ -120,7 +184,7 @@ def valuta_target(a: Annuncio, stato: str, target: dict, rif: Riferimenti, regol
     r = a.totale / rif.rif_nuovo if rif.rif_nuovo else None
     if r is not None and r < regole["soglia_truffa"]:
         return True, "🔴 POSSIBILE TRUFFA", r
-    nome = "Nuovo" if stato == "nuovo" else "Ricondizionato eccellente"
+    nome = {"nuovo": "Nuovo", "ricondizionato": "Ricondizionato eccellente", "usato": "Usato"}[stato]
     return True, f"🎯 {nome} sotto target ({limite:.0f} €)", r
 
 

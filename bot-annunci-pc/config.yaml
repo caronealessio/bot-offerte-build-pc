@@ -25,11 +25,13 @@ budget:
 
 # --- Target per condizione (telefoni, spedizione inclusa) ---------------
 # Avviso per QUALSIASI annuncio sotto la cifra della sua condizione.
-# Tutto il resto (usato normale, ricondizionato "ottimo"/"buono") viene ignorato.
+# Batteria: il nuovo deve essere al 100%; usato e ricondizionato almeno al 98%
+# (se la percentuale non è indicata si avvisa con ⚠️ "batteria non indicata").
 target:
   telefono:
     nuovo: 450
     ricondizionato: 350     # solo "Ricondizionato - Eccellente/certificato" (eBay) o "come nuovo" (Subito, Vinted)
+    usato: 350              # anche un "Nuovo" smentito dalla descrizione (es. batteria 99%)
 
 # --- Filtri sui negozi (per calcolare il prezzo del nuovo) ------------
 negozi:
@@ -63,6 +65,20 @@ scarta_se_contiene:
   - "da riparare"
   - "artefatti"
   - "no video"
+  - '\brott[oaie]\b'          # schermo rotto, vetro rotto
+  - crepat
+  - incrinat
+  - '\bbroken\b'
+  - '\bcracked\b'
+  - '\bkaputt'
+  - fissur                    # FR/PT: vetro incrinato
+  - '[àa] r[ée]parer'
+  - 'a reparar'
+  - reparier
+  - 'en l.[ée]tat'            # FR: venduto così com'è
+  - '(que|seulement|uniquement) la photo'   # truffa: si vende solo la foto
+  - 'solo (la )?foto\b'
+  - 'only (the )?(photo|picture)'
 
 # --- Parole sospette nella descrizione (aggiungono un avviso) ---------
 sospetto_se_contiene:
@@ -225,139 +241,153 @@ prodotti:
   - id: iphone15
     nome: "iPhone 15"
     tipo: telefono
+    attivo: false             # ricerca iPhone sospesa (27/11/2026)
     tutti: ["iphone\\s?15(?!\\s?(pro|plus|\\+))"]
     escludi: ["\\bpro\\b", "\\bplus\\b", "\\bmax\\b"]
     subito_categoria: telefonia
     subito: ["iphone 15"]
     ebay: "apple iphone 15"
-    ebay_condizioni: "1000|1500|2000|2010"   # nuovo, nuovo altro, ricondizionato certificato/eccellente
+    ebay_condizioni: "1000|1500|2000|2010|3000"   # nuovo, nuovo altro, ricondizionato certificato/eccellente, usato
 
   - id: iphone15plus
     nome: "iPhone 15 Plus"
     tipo: telefono
+    attivo: false             # ricerca iPhone sospesa (27/11/2026)
     tutti: ["iphone\\s?15\\s?(plus|\\+)"]
     escludi: ["\\bpro\\b"]
     subito_categoria: telefonia
     subito: ["iphone 15 plus"]
     ebay: "apple iphone 15 plus"
-    ebay_condizioni: "1000|1500|2000|2010"   # nuovo, nuovo altro, ricondizionato certificato/eccellente
+    ebay_condizioni: "1000|1500|2000|2010|3000"   # nuovo, nuovo altro, ricondizionato certificato/eccellente, usato
 
   - id: iphone15pro
     nome: "iPhone 15 Pro"
     tipo: telefono
+    attivo: false             # ricerca iPhone sospesa (27/11/2026)
     tutti: ["iphone\\s?15\\s?pro"]
     escludi: ["\\bmax\\b"]
     subito_categoria: telefonia
     subito: ["iphone 15 pro"]
     ebay: "apple iphone 15 pro"
-    ebay_condizioni: "1000|1500|2000|2010"   # nuovo, nuovo altro, ricondizionato certificato/eccellente
+    ebay_condizioni: "1000|1500|2000|2010|3000"   # nuovo, nuovo altro, ricondizionato certificato/eccellente, usato
 
   - id: iphone15promax
     nome: "iPhone 15 Pro Max"
     tipo: telefono
+    attivo: false             # ricerca iPhone sospesa (27/11/2026)
     tutti: ["iphone\\s?15\\s?pro\\s?max"]
     escludi: []
     subito_categoria: telefonia
     subito: ["iphone 15 pro max"]
     ebay: "apple iphone 15 pro max"
-    ebay_condizioni: "1000|1500|2000|2010"   # nuovo, nuovo altro, ricondizionato certificato/eccellente
+    ebay_condizioni: "1000|1500|2000|2010|3000"   # nuovo, nuovo altro, ricondizionato certificato/eccellente, usato
 
   - id: iphone16e
     nome: "iPhone 16e"
     tipo: telefono
+    attivo: false             # non interessa (27/11/2026)
     tutti: ["iphone\\s?16\\s?e\\b"]
     escludi: []
     subito_categoria: telefonia
     subito: ["iphone 16e"]
     ebay: "apple iphone 16e"
-    ebay_condizioni: "1000|1500|2000|2010"   # nuovo, nuovo altro, ricondizionato certificato/eccellente
+    ebay_condizioni: "1000|1500|2000|2010|3000"   # nuovo, nuovo altro, ricondizionato certificato/eccellente, usato
 
   - id: iphone16
     nome: "iPhone 16"
     tipo: telefono
+    attivo: false             # ricerca iPhone sospesa (27/11/2026)
     tutti: ["iphone\\s?16(?!\\s?(e\\b|pro|plus|\\+))"]
     escludi: ["\\bpro\\b", "\\bplus\\b", "\\bmax\\b"]
     subito_categoria: telefonia
     subito: ["iphone 16"]
     ebay: "apple iphone 16"
-    ebay_condizioni: "1000|1500|2000|2010"   # nuovo, nuovo altro, ricondizionato certificato/eccellente
+    ebay_condizioni: "1000|1500|2000|2010|3000"   # nuovo, nuovo altro, ricondizionato certificato/eccellente, usato
 
   - id: iphone16plus
     nome: "iPhone 16 Plus"
     tipo: telefono
+    attivo: false             # ricerca iPhone sospesa (27/11/2026)
     tutti: ["iphone\\s?16\\s?(plus|\\+)"]
     escludi: ["\\bpro\\b"]
     subito_categoria: telefonia
     subito: ["iphone 16 plus"]
     ebay: "apple iphone 16 plus"
-    ebay_condizioni: "1000|1500|2000|2010"   # nuovo, nuovo altro, ricondizionato certificato/eccellente
+    ebay_condizioni: "1000|1500|2000|2010|3000"   # nuovo, nuovo altro, ricondizionato certificato/eccellente, usato
 
   - id: iphone16pro
     nome: "iPhone 16 Pro"
     tipo: telefono
+    attivo: false             # ricerca iPhone sospesa (27/11/2026)
     tutti: ["iphone\\s?16\\s?pro"]
     escludi: ["\\bmax\\b"]
     subito_categoria: telefonia
     subito: ["iphone 16 pro"]
     ebay: "apple iphone 16 pro"
-    ebay_condizioni: "1000|1500|2000|2010"   # nuovo, nuovo altro, ricondizionato certificato/eccellente
+    ebay_condizioni: "1000|1500|2000|2010|3000"   # nuovo, nuovo altro, ricondizionato certificato/eccellente, usato
 
   - id: iphone16promax
     nome: "iPhone 16 Pro Max"
     tipo: telefono
+    attivo: false             # ricerca iPhone sospesa (27/11/2026)
     tutti: ["iphone\\s?16\\s?pro\\s?max"]
     escludi: []
     subito_categoria: telefonia
     subito: ["iphone 16 pro max"]
     ebay: "apple iphone 16 pro max"
-    ebay_condizioni: "1000|1500|2000|2010"   # nuovo, nuovo altro, ricondizionato certificato/eccellente
+    ebay_condizioni: "1000|1500|2000|2010|3000"   # nuovo, nuovo altro, ricondizionato certificato/eccellente, usato
 
   - id: iphone17e
     nome: "iPhone 17e"
     tipo: telefono
+    attivo: false             # non interessa (27/11/2026)
     tutti: ["iphone\\s?17\\s?e\\b"]
     escludi: []
     subito_categoria: telefonia
     subito: ["iphone 17e"]
     ebay: "apple iphone 17e"
-    ebay_condizioni: "1000|1500|2000|2010"   # nuovo, nuovo altro, ricondizionato certificato/eccellente
+    ebay_condizioni: "1000|1500|2000|2010|3000"   # nuovo, nuovo altro, ricondizionato certificato/eccellente, usato
 
   - id: iphone17
     nome: "iPhone 17"
     tipo: telefono
+    attivo: false             # ricerca iPhone sospesa (27/11/2026)
     tutti: ["iphone\\s?17(?!\\s?(e\\b|pro|plus|\\+|air))"]
     escludi: ["\\bpro\\b", "\\bmax\\b", "\\bair\\b"]
     subito_categoria: telefonia
     subito: ["iphone 17"]
     ebay: "apple iphone 17"
-    ebay_condizioni: "1000|1500|2000|2010"   # nuovo, nuovo altro, ricondizionato certificato/eccellente
+    ebay_condizioni: "1000|1500|2000|2010|3000"   # nuovo, nuovo altro, ricondizionato certificato/eccellente, usato
 
   - id: iphoneair
     nome: "iPhone Air"
     tipo: telefono
+    attivo: false             # ricerca iPhone sospesa (27/11/2026)
     tutti: ["iphone\\s?(17\\s?)?air"]
     escludi: []
     subito_categoria: telefonia
     subito: ["iphone air"]
     ebay: "apple iphone air"
-    ebay_condizioni: "1000|1500|2000|2010"   # nuovo, nuovo altro, ricondizionato certificato/eccellente
+    ebay_condizioni: "1000|1500|2000|2010|3000"   # nuovo, nuovo altro, ricondizionato certificato/eccellente, usato
 
   - id: iphone17pro
     nome: "iPhone 17 Pro"
     tipo: telefono
+    attivo: false             # ricerca iPhone sospesa (27/11/2026)
     tutti: ["iphone\\s?17\\s?pro"]
     escludi: ["\\bmax\\b"]
     subito_categoria: telefonia
     subito: ["iphone 17 pro"]
     ebay: "apple iphone 17 pro"
-    ebay_condizioni: "1000|1500|2000|2010"   # nuovo, nuovo altro, ricondizionato certificato/eccellente
+    ebay_condizioni: "1000|1500|2000|2010|3000"   # nuovo, nuovo altro, ricondizionato certificato/eccellente, usato
 
   - id: iphone17promax
     nome: "iPhone 17 Pro Max"
     tipo: telefono
+    attivo: false             # ricerca iPhone sospesa (27/11/2026)
     tutti: ["iphone\\s?17\\s?pro\\s?max"]
     escludi: []
     subito_categoria: telefonia
     subito: ["iphone 17 pro max"]
     ebay: "apple iphone 17 pro max"
-    ebay_condizioni: "1000|1500|2000|2010"   # nuovo, nuovo altro, ricondizionato certificato/eccellente
+    ebay_condizioni: "1000|1500|2000|2010|3000"   # nuovo, nuovo altro, ricondizionato certificato/eccellente, usato

@@ -233,7 +233,7 @@ def test_giro_completo(monkeypatch=None):
               tp_li("RX 9060 XT 16GB", "eBay", "450,00 €") + "</ul>"
     subito.cerca = lambda http, q, cat="informatica": subito.parse(sub_page)
     trovaprezzi.cerca = lambda http, url: trovaprezzi.parse(tp_page)
-    vinted.cerca = lambda http, q: []
+    vinted.cerca = lambda http, q, **kw: []
     idealo.cerca = lambda http, q: []
     cfg = dict(CFG)
     cfg["prodotti"] = [PROD["rx9060xt16"]]
@@ -398,7 +398,7 @@ def test_giro_vinted_segnali_e_blocco():
     subito.cerca = lambda http, q, cat="informatica": []
     trovaprezzi.cerca = lambda http, url: trovaprezzi.parse(tp_page)
     idealo.cerca = lambda http, q: []
-    vinted.cerca = lambda http, q: [vinted_ad(360.0, "Nuovo con cartellino")]
+    vinted.cerca = lambda http, q, **kw: [vinted_ad(360.0, "Nuovo con cartellino")]
     vinted.dettagli = lambda http, a: vinted.parse_dettagli(vinted_item_html(descrizione=FR, sped="2.00"), a)
     try:
         cfg = dict(CFG, prodotti=[PROD["rx9060xt16"]])
@@ -421,7 +421,7 @@ def test_giro_vinted_segnali_e_blocco():
             chiamate.append(a.id)
             raise RuntimeError("HTTP 403 per pagina annuncio")
 
-        def non_cercare(http, q):
+        def non_cercare(http, q, **kw):
             raise AssertionError("dopo un 403 non si deve cercare su Vinted")
         vinted.dettagli = bloccato
         with tempfile.TemporaryDirectory() as d:
@@ -439,8 +439,9 @@ def test_giro_vinted_segnali_e_blocco():
 
 def test_prodotti_attivi():
     ids = [p["id"] for p in M.attivi(CFG)]
-    assert "rx9060xt16" in ids and "iphone15" in ids
+    assert "rx9060xt16" in ids
     assert "r7_5700x3d" not in ids and "ddr4_32_3600" not in ids   # CPU e RAM già acquistate
+    assert not any(p.startswith("iphone") for p in ids)            # iPhone sospesi (27/11/2026)
 
 
 def test_matching_iphone():
@@ -465,12 +466,18 @@ def test_stato_prodotto():
     assert stato_prodotto(e("1000")) == "nuovo"
     assert stato_prodotto(e("2010")) == "ricondizionato"
     assert stato_prodotto(e("2020")) is None       # ricondizionato "ottimo": escluso
-    assert stato_prodotto(e("3000")) is None       # usato
+    assert stato_prodotto(e("3000")) == "usato"
+    assert stato_prodotto(e("7000")) is None       # per ricambi
     v = lambda cond, desc="": Annuncio("Vinted", "1", "iPhone 15", 300, 0, "u", condizione=cond, descrizione=desc)  # noqa: E731
     assert stato_prodotto(v("Nuovo con cartellino")) == "nuovo"
     assert stato_prodotto(v("Nuovo senza cartellino")) == "nuovo"
-    assert stato_prodotto(v("Ottime condizioni")) is None
-    assert stato_prodotto(v("Ottime condizioni", "ricondizionato")) is None
+    assert stato_prodotto(v("Ottime condizioni")) == "usato"
+    assert stato_prodotto(v("Ottime condizioni", "ricondizionato")) == "usato"     # ricondizionato non eccellente
+    assert stato_prodotto(v("Ottime", "batteria al 98%")) == "usato"
+    assert stato_prodotto(v("Ottime", "salute batteria 97%")) is None              # usato: serve >= 98%
+    assert stato_prodotto(v("Nuovo con cartellino", "batteria 99%")) == "usato"   # il nuovo deve essere al 100%
+    assert stato_prodotto(v("Nuovo con cartellino", "batteria 100%")) == "nuovo"
+    assert stato_prodotto(v("Come nuovo", "ricondizionato, batteria 90%")) is None
     assert stato_prodotto(Annuncio("AliExpress", "1", "iPhone 15", 300, 0, "u", condizione="Nuovo (via Idealo)")) is None
 
 
@@ -492,14 +499,17 @@ def test_giro_iphone_target():
         it(32, "iPhone 15 ricondizionato", 340, "Come nuovo", body="ricondizionato perfetto"),    # 🎯 ricond.
         it(33, "iPhone 15 ricondizionato", 380, "Come nuovo", body="ricondizionato"),             # sopra 350
         it(34, "iPhone 15 ricondizionato grado B", 300, "Come nuovo"),                            # grado B
-        it(35, "iPhone 15 usato", 300, "Ottimo"),                                                 # usato
+        it(35, "iPhone 15 usato", 300, "Ottimo"),                                                 # 🎯 usato, ⚠️ batteria
+        it(37, "iPhone 15 usato", 320, "Ottimo", body="batteria al 99%"),                         # 🎯 usato
+        it(38, "iPhone 15 usato", 290, "Ottimo", body="batteria all'89%"),                        # batteria < 98%
+        it(39, "iPhone 15 usato", 360, "Ottimo", body="batteria 100%"),                           # sopra 350
         it(36, "Cover iPhone 15", 25, "Nuovo"),                                                   # accessorio
     ])
     categorie = []
     orig = (subito.cerca, trovaprezzi.cerca, vinted.cerca, idealo.cerca)
     subito.cerca = lambda http, q, cat="informatica": categorie.append(cat) or subito.parse(sub_page)
     idealo.cerca = lambda http, q: idealo.parse(idealo_html([idealo_item("Apple iPhone 15 128GB", 600, "Amazon.it")]))
-    vinted.cerca = lambda http, q: []
+    vinted.cerca = lambda http, q, **kw: []
 
     def no_tp(http, url):
         raise AssertionError("gli iPhone non usano Trovaprezzi")
@@ -512,9 +522,12 @@ def test_giro_iphone_target():
             run.nuovo(PROD["iphone15"])            # 600 > 450: nessun avviso
             assert msgs == []
             run.usato(PROD["iphone15"])
-            assert len(msgs) == 2, msgs
-            assert msgs[0].startswith("🎯 Ricondizionato eccellente sotto target (350 €)")
-            assert msgs[1].startswith("🎯 Nuovo sotto target (450 €)")
+            assert len(msgs) == 4, msgs     # primo giro: massimo 3 avvisi, dal più economico, + "altri 1"
+            assert msgs[0].startswith("🎯 Usato sotto target (350 €)") and "batteria non indicata" in msgs[0]
+            assert msgs[1].startswith("🎯 Usato sotto target (350 €)") and "batteria non indicata" not in msgs[1]
+            assert msgs[2].startswith("🎯 Ricondizionato eccellente sotto target (350 €)")
+            assert msgs[3].startswith("ℹ️ iPhone 15: altri 1")      # il nuovo a 440 €
+            assert not any("x-38" in m or "x-39" in m for m in msgs)  # batteria 89%, sopra 350
             assert categorie == ["telefonia"]
         # nuovo sotto target su Idealo: avviso
         idealo.cerca = lambda http, q: idealo.parse(idealo_html([idealo_item("Apple iPhone 15 128GB", 449, "Amazon.it")]))
@@ -526,6 +539,68 @@ def test_giro_iphone_target():
             assert len(msgs) == 1 and "sotto il tuo target" in msgs[0]
     finally:
         subito.cerca, trovaprezzi.cerca, vinted.cerca, idealo.cerca = orig
+
+
+def test_usato_da_testo():
+    from bot.prezzi import usato_da_testo
+    usati = [
+        "iPhone 16 nuevo 256gb 1 día y medio de uso", "iPhone 15 Pro | 256gb | 85% batterijcapaciteit",
+        "iPhone 15 pro come nuovo", "Apple iPhone 16 – 128 GB – Excellent Condition",
+        "iPhone 16 bleu parfait état", "iPhone 16 schwarz 128 GB – 95 % Akku",
+        "Salute batteria 91%, qualche graffio sul retro", "IPHONE 16 Très bon état 128go",
+        "Usato pochissimo, 2 mesi di vita", "Está mesmo como novo sem nenhum arranhão",
+        "état neuf garantie 3 mois", "piccoli segni sulla cornice",
+    ]
+    for t in usati:
+        assert usato_da_testo(t), t
+    nuovi = [
+        "iPhone 16 nero 128 GB – Nuovo sigillato – mai usato", "IPhone 16 neuf avec garantie, jamais ouvert",
+        "iPhone 15 Pro 128GB Titanio Natural - 100% Batería", "Iphone 15 pro 512GB *NOVO* 3Anos Garantia",
+        "Nuovo, nessun graffio, mai stato utilizzato", "Never used, sealed box", "Nunca usado, precintado",
+        "iPhone 16 128GB blue", "",
+    ]
+    for t in nuovi:
+        assert usato_da_testo(t) is None, (t, usato_da_testo(t))
+    from bot.prezzi import stato_prodotto
+    v = lambda titolo, desc="": Annuncio("Vinted", "1", titolo, 300, 0, "u",  # noqa: E731
+                                         condizione="Nuovo senza cartellino", descrizione=desc)
+    assert stato_prodotto(v("iPhone 16")) == "nuovo"
+    assert stato_prodotto(v("iPhone 16 come nuovo")) == "usato"
+    assert stato_prodotto(v("iPhone 16", "Usato un mese, batteria 98%")) == "usato"
+    assert stato_prodotto(v("iPhone 16", "Usato un mese, batteria 95%")) is None
+
+
+def test_url_ricerca_vinted():
+    u = vinted.url_ricerca("iphone 16", prezzo_min=150.7, prezzo_max=450)
+    assert "search_text=iphone%2016" in u and u.endswith("&price_from=150&price_to=451")
+    assert "price_to" not in vinted.url_ricerca("rx 9070", prezzo_min=100)
+
+
+def test_giro_iphone_vinted_descrizione():
+    """Vinted "Nuovo con cartellino" sotto target: si legge la descrizione prima di avvisare.
+    Batteria sotto il 98%: niente avviso. La ricerca chiede la fascia di prezzo utile."""
+    chiamate = {}
+    annunci = [vinted_ad(400.0, "Nuovo con cartellino"), vinted_ad(420.0, "Nuovo con cartellino")]
+    annunci[0].titolo, annunci[0].id, annunci[0].url = "iPhone 15 128GB", "701", "u701"
+    annunci[1].titolo, annunci[1].id, annunci[1].url = "iPhone 15 128GB nero", "702", "u702"
+    descr = {"701": "Nuovo sigillato, mai aperto", "702": "Usato due mesi, batteria 96%"}
+    orig = (subito.cerca, trovaprezzi.cerca, vinted.cerca, idealo.cerca, vinted.dettagli)
+    subito.cerca = lambda http, q, cat="informatica": []
+    trovaprezzi.cerca = lambda http, url: []
+    idealo.cerca = lambda http, q: idealo.parse(idealo_html([idealo_item("Apple iPhone 15 128GB", 600, "Amazon.it")]))
+    vinted.cerca = lambda http, q, **kw: chiamate.update(kw) or [Annuncio(**vars(a)) for a in annunci]
+    vinted.dettagli = lambda http, a: vinted.parse_dettagli(vinted_item_html(a.id, 5, 6, descr[a.id]), a)
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            run = M.Esecuzione(CFG, Stato(Path(d) / "stato.json"), Telegram(dry_run=True))
+            msgs = []
+            run.tg.invia = msgs.append
+            run.nuovo(PROD["iphone15"])
+            run.usato(PROD["iphone15"])
+            assert chiamate["prezzo_max"] == 450 and chiamate["prezzo_min"] >= 20
+            assert len(msgs) == 1 and "🎯 Nuovo sotto target" in msgs[0] and "nero" not in msgs[0], msgs
+    finally:
+        subito.cerca, trovaprezzi.cerca, vinted.cerca, idealo.cerca, vinted.dettagli = orig
 
 
 if __name__ == "__main__":

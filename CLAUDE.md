@@ -16,7 +16,7 @@ esegui-bot.ps1                  # lanciatore per l'Utilità di pianificazione (a
 .env / .env.example             # TELEGRAM_TOKEN, TELEGRAM_CHAT_ID, EBAY_* (letti da main.carica_env)
 .github/workflows/bot.yml       # solo manuale; defaults.run.working-directory: bot-annunci-pc
 bot-annunci-pc/
-  config.yaml                   # regole %, filtri negozi, parole da scartare/sospette, 9 GPU + 14 iPhone attivi, CPU/RAM disattivate
+  config.yaml                   # regole %, filtri negozi, parole da scartare/sospette, 9 GPU attive, iPhone sospesi (`attivo: false` dal 27/11/2026), CPU/RAM disattivate
   requirements.txt              # requests, beautifulsoup4, PyYAML, curl_cffi, tzdata
   bot/main.py                   # orchestrazione: nuovo() per Trovaprezzi, usato() per Subito/eBay, riepiloghi, salute fonti
   bot/common.py                 # Annuncio, Offerta, euro(), Http (curl_cffi impersonate="chrome", 1 ritentativo su 403), esclusioni GPU (PC completi, accessori)
@@ -26,7 +26,7 @@ bot-annunci-pc/
   bot/telegram.py               # sendMessage HTML; --dry-run stampa invece di inviare
   bot/sources/subito.py         # __NEXT_DATA__ → props.pageProps.initialState.items.originalList; prezzo "/price" SENZA punto migliaia ("1000")
   bot/sources/trovaprezzi.py    # li.listing_item ...; 404 = nessuna offerta
-  bot/sources/vinted.py         # usato: pagina /catalog (Next.js self.__next_f.push → "productItem"); internazionale (FR/DE/ES); pagina annuncio letta solo per gli avvisi (recensioni, foto, descrizione, spedizione) → prezzi.segnali_vinted
+  bot/sources/vinted.py         # usato: pagina /catalog (Next.js self.__next_f.push → "productItem"); internazionale (FR/DE/ES); ricerca con `price_from` (= minimo 15% del nuovo) e, per i telefoni, `price_to` (= target più alto, 450): senza fascia di prezzo i 96 risultati erano cover o annunci troppo cari; pagina annuncio letta solo per gli avvisi (recensioni, foto, descrizione, spedizione) → prezzi.segnali_vinted
   bot/sources/idealo.py         # nuovo (2ª fonte, niente marketplace) + offerte AliExpress: /risultati.html, JSON base64 in initialData['searchResult']
   bot/sources/ebay.py           # API Browse ufficiale (EBAY_CLIENT_ID/SECRET, facoltative)
   tests/test_bot.py             # test offline: python tests\test_bot.py
@@ -38,7 +38,7 @@ Il `--dry-run` modifica comunque `data/stato.json`: fai una copia prima e ripris
 ## Regole di prezzo decise con Alessio (non cambiarle senza chiedere)
 - **Budget massimo** (`budget:` in config.yaml, spedizione inclusa): GPU **550 €** (alzato il 26/11/2026, prima 500), CPU 250 €, RAM 180 €. Sopra il budget non si avvisa mai (né usato né nuovo). Sotto il budget le etichette restano decise dalle mediane.
 - **CPU e RAM già acquistate** (26/11/2026): prodotti con `attivo: false`, il bot li salta (anche nel riepilogo).
-- **Telefoni a target** (26/11/2026, `target: telefono:` in config.yaml, spedizione inclusa): iPhone dal 15 in poi, SOLO nuovo ≤ **450 €** o ricondizionato eccellente ≤ **350 €**; si avvisa per qualsiasi annuncio sotto target (niente mediane/tetti), 🔴 se <50% del nuovo. Condizione (`prezzi.stato_prodotto`): eBay per `conditionId` (1000/1500 nuovo, 2000/2010 ricondizionato; filtro API `ebay_condizioni`); Subito/Vinted condizione "Nuovo…" = nuovo, "ricondizionato" nel testo + condizione nuovo/come nuovo e niente grado B/C/"buono" = ricondizionato; AliExpress escluso (falsi). Subito cerca in `subito_categoria: telefonia`. Niente Trovaprezzi per gli iPhone (rischio blocco DataDome): il nuovo viene solo da Idealo; Idealo sotto 450 € → avviso "sotto il tuo target".
+- **Telefoni a target** (26/11/2026, `target: telefono:` in config.yaml, spedizione inclusa): iPhone dal 15 in poi, nuovo ≤ **450 €** (batteria 100%), ricondizionato eccellente ≤ **350 €** e, dal 27/11/2026, usato ≤ **350 €**; usato e ricondizionato solo con batteria **≥98%** (`prezzi.BATTERIA_MIN_USATO`; se la % non è indicata si avvisa con ⚠️ "batteria non indicata"); si avvisa per qualsiasi annuncio sotto target (niente mediane/tetti), 🔴 se <50% del nuovo. Condizione (`prezzi.stato_prodotto`): eBay per `conditionId` (1000/1500 nuovo, 2000/2010 ricondizionato; filtro API `ebay_condizioni`); Subito/Vinted condizione "Nuovo…" = nuovo, "ricondizionato" nel testo + condizione nuovo/come nuovo e niente grado B/C/"buono" = ricondizionato; AliExpress escluso (falsi). Un "Nuovo" smentito da titolo/descrizione (`prezzi.usato_da_testo`: batteria <100%, "usato", "come nuovo", "très bon état", graffi…, multilingua, negazioni tipo "mai usato" ignorate) diventa usato; ogni altra condizione (Ottime/Buone, eBay 3000, ricondizionato non eccellente) = usato. Scartati anche schermo rotto/incrinato/"à réparer" e la truffa "vendo solo la foto" (`scarta_se_contiene`); per Vinted la descrizione si legge prima di avvisare (27/11/2026, scelte regole a parole chiave, non IA). Subito cerca in `subito_categoria: telefonia`. Niente Trovaprezzi per gli iPhone (rischio blocco DataDome): il nuovo viene solo da Idealo; Idealo sotto 450 € → avviso "sotto il tuo target".
 - **Riferimento nuovo** = mediana a 30 giorni del prezzo minimo giornaliero tra Trovaprezzi e Idealo, spedizione inclusa. Trovaprezzi: negozi con ≥3,5★ e ≥30 recensioni. Idealo (niente recensioni): esclusi i marketplace. eBay e AliExpress esclusi.
 - Annunci sotto il 15% del nuovo ignorati (scatole, cavi, accessori). AliExpress passa come "annuncio" ma non entra nella mediana dell'usato.
 - **Tetto usato** = min(70% del riferimento nuovo, mediana a 30 giorni dell'usato). La mediana dell'usato vale solo con ≥5 campioni, outlier rimossi con IQR, ed esclude i prezzi sotto il 50% del nuovo (truffe).
@@ -53,7 +53,7 @@ Il `--dry-run` modifica comunque `data/stato.json`: fai una copia prima e ripris
 
 ## Prodotti (config.yaml)
 GPU ≥16GB: RX 9060 XT 16GB (preferita), RX 9070, RX 9070 XT, RX 7800 XT, RX 7900 GRE, RX 7900 XT, RTX 5060 Ti 16GB, RTX 5070 Ti, RTX 4070 Ti Super.
-iPhone (tipo `telefono`): 15, 15 Plus, 15 Pro, 15 Pro Max, 16e, 16, 16 Plus, 16 Pro, 16 Pro Max, 17e, 17, Air, 17 Pro, 17 Pro Max.
+iPhone (tipo `telefono`), **tutti sospesi dal 27/11/2026** (`attivo: false`; per riattivarli togliere le righe "ricerca iPhone sospesa"; 16e e 17e restano esclusi): 15, 15 Plus, 15 Pro, 15 Pro Max, 16, 16 Plus, 16 Pro, 16 Pro Max, 17, Air, 17 Pro, 17 Pro Max.
 RAM (disattivata): DDR4 32GB 2x16 3600 CL≤18 e 3200 CL≤16 (no 4 banchi, no SO-DIMM).
 CPU (disattivata): Ryzen 7 5700X3D, 5800X3D (escludere bundle e PC completi).
 PC di Alessio: AM4, B450M micro-ATX, PCIe 3.0, case Q300L (GPU max 360 mm), alimentatore 750W.

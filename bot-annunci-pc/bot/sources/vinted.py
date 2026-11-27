@@ -76,8 +76,21 @@ def parse(html: str) -> list[Annuncio]:
     return list(out.values())
 
 
-def cerca(http: Http, query: str) -> list[Annuncio]:
-    r = http.get(URL.format(q=quote(query)))
+def url_ricerca(query: str, prezzo_min: float | None = None, prezzo_max: float | None = None) -> str:
+    """Senza filtri la ricerca (96 risultati) è piena di cover e accessori a pochi euro, e
+    per i telefoni di annunci troppo cari: gli annunci utili non ci rientrano mai.
+    La fascia di prezzo filtrata direttamente su Vinted restituisce solo annunci utili."""
+    url = URL.format(q=quote(query))
+    if prezzo_min:
+        url += f"&price_from={int(prezzo_min)}"
+    if prezzo_max:
+        url += f"&price_to={int(prezzo_max) + 1}"
+    return url
+
+
+def cerca(http: Http, query: str, prezzo_min: float | None = None,
+          prezzo_max: float | None = None) -> list[Annuncio]:
+    r = http.get(url_ricerca(query, prezzo_min, prezzo_max))
     return parse(r.text)
 
 

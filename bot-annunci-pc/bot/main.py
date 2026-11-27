@@ -17,8 +17,8 @@ import yaml
 
 from .common import Annuncio, Http, fmt_euro
 from .matching import corrisponde, da_scartare, richiesti_ok, segnali_sospetti
-from .prezzi import (calcola_riferimenti, migliore_offerta, segnali_venditore, segnali_vinted,
-                     stato_prodotto, totale_vinted, valuta_target, valuta_usato)
+from .prezzi import (BATTERIA_MIN_USATO, batteria, calcola_riferimenti, migliore_offerta, segnali_venditore, segnali_vinted,
+                     stato_prodotto, totale_vinted, usato_da_testo, valuta_target, valuta_usato)
 from .sources import ebay, idealo, subito, trovaprezzi, vinted
 from .storico import ROMA, Stato, oggi, ora_iso
 from .telegram import Telegram, esc
@@ -46,6 +46,7 @@ class Esecuzione:
         self.aliexpress: dict[str, list[Annuncio]] = {}  # pid -> offerte AliExpress viste su Idealo
         self.trovaprezzi_bloccato = False  # dopo un 403 non si insiste per il resto del giro
         self.vinted_bloccato = False       # idem per Vinted (ricerca e pagine annuncio)
+        self.vinted_letti: set[str] = set()  # pagine annuncio Vinted già lette in questo giro
 
     # ------------------------------------------------------------------
     def _esito(self, fonte: str, ok: bool, err: str = ""):
@@ -159,7 +160,7 @@ class Esecuzione:
         self.stato.segna_avviso_nuovo(pid, best.totale)
 
     # ------------------------------------------------------------------
-    def _raccogli_usato(self, p: dict) -> list[Annuncio]:
+    def _raccogli_usato(self, p: dict, prezzo_min: float | None = None) -> list[Annuncio]:
         trovati: dict[str, Annuncio] = {}
         for q in p.get("subito", []):
             try:
@@ -172,7 +173,11 @@ class Esecuzione:
         q_vinted = p.get("vinted") or (p.get("subito") or [None])[0]
         if q_vinted and not self.vinted_bloccato:
             try:
-                for a in vinted.cerca(self.http, q_vinted):
+                # fascia di prezzo: minimo (niente cover) e, per i prodotti a target, il target più alto
+                # (senza filtri i 96 risultati sono quasi tutti cover o annunci troppo cari)
+                target = self.target(p)
+                for a in vinted.cerca(self.http, q_vinted, prezzo_min=prezzo_min,
+                                      prezzo_max=max(target.values()) if target else None):
                     trovati[a.chiave] = a
                 self._esito("Vinted", True)
             except Exception as e:  # noqa: BLE001
@@ -198,8 +203,9 @@ class Esecuzione:
 
     def _dettagli_vinted(self, p: dict, a: Annuncio):
         """Solo per gli annunci da segnalare: recensioni, descrizione, foto, spedizione."""
-        if self.vinted_bloccato:
+        if self.vinted_bloccato or a.chiave in self.vinted_letti:
             return
+        self.vinted_letti.add(a.chiave)
         try:
             vinted.dettagli(self.http, a)
         except Exception as e:  # noqa: BLE001
@@ -230,8 +236,8 @@ class Esecuzione:
         minimo = max(20, rif_nuovo * self.regole.get("minimo_su_nuovo", 0.15)) if rif_nuovo else 20
         target = self.target(p)
         annunci = []
-        for a in self._raccogli_usato(p):
-            if target and not stato_prodotto(a):  # né nuovo né ricondizionato eccellente
+        for a in self._raccogli_usato(p, minimo):
+            if target and not stato_prodotto(a):  # es. batteria sotto il 98%, AliExpress
                 continue
             if not corrisponde(p, a.titolo):
                 continue
@@ -261,6 +267,16 @@ class Esecuzione:
             self.stato.segna_visto(a.chiave, a.totale)
             if target:
                 avvisa, etichetta, rapporto = valuta_target(a, stato_prodotto(a), target, rif, self.regole)
+                if avvisa and a.fonte == "Vinted":
+                    # la ricerca non dà la descrizione: la si legge prima di avvisare,
+                    # perché spesso "Nuovo" è smentito dal testo ("1 mese di uso", "batteria 95%")
+                    self._dettagli_vinted(p, a)
+                    stato = stato_prodotto(a)
+                    if not stato:
+                        print(f"[{pid}] Vinted {a.id} scartato: batteria al "
+                              f"{batteria(a.titolo + ' ' + a.descrizione)}%")
+                        continue
+                    avvisa, etichetta, rapporto = valuta_target(a, stato, target, rif, self.regole)
             else:
                 avvisa, etichetta, rapporto = valuta_usato(a, rif, self.regole)
                 avvisa = avvisa and (not budget or a.totale <= budget)
@@ -320,6 +336,8 @@ class Esecuzione:
         segnali = segnali_sospetti(a.titolo + " " + a.descrizione, self.cfg["sospetto_se_contiene"])
         segnali += segnali_venditore(a)
         segnali += segnali_vinted(a, rif.rif_nuovo)
+        if self.target(p) and stato_prodotto(a) in ("usato", "ricondizionato")                 and batteria(a.titolo + " " + a.descrizione) is None:
+            segnali.append(f"batteria non indicata (serve ≥{BATTERIA_MIN_USATO}%: chiedila al venditore)")
         if segnali:
             righe.append("⚠️ Segnali: " + esc(", ".join(dict.fromkeys(segnali))))
         if "TRUFFA" in etichetta:
