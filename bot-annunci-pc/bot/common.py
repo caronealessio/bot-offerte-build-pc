@@ -108,6 +108,11 @@ def fmt_euro(v: float | None) -> str:
     return f"{s} €"
 
 
+def prezzo_breve(v: float | None) -> str:
+    """Prezzo in stile canale offerte: "339,75€"."""
+    return fmt_euro(v).replace(" €", "€")
+
+
 class HttpErrore(Exception):
     """Errore HTTP con codice di stato (status=None per errori di rete)."""
 

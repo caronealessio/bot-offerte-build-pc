@@ -411,9 +411,8 @@ def test_giro_vinted_segnali_e_blocco():
             assert len(msgs) == 1, msgs
             m = msgs[0]
             assert m.startswith("✅ Buon prezzo"), m                # etichetta invariata (360/550 = 65%)
-            for x in ("venditore senza recensioni (0)", "nuovo a prezzo da usato",
-                      "descrizione non in italiano", "una sola foto", "0 recensioni · 1 foto"):
-                assert x in m, x
+            assert "0 recensioni · 1 foto" in m, m
+            assert "⚠️" not in m and "📊" not in m, m       # niente segnali né riferimenti nel messaggio
 
         chiamate = []
 
@@ -523,8 +522,8 @@ def test_giro_iphone_target():
             assert msgs == []
             run.usato(PROD["iphone15"])
             assert len(msgs) == 4, msgs     # primo giro: massimo 3 avvisi, dal più economico, + "altri 1"
-            assert msgs[0].startswith("🎯 Usato sotto target (350 €)") and "batteria non indicata" in msgs[0]
-            assert msgs[1].startswith("🎯 Usato sotto target (350 €)") and "batteria non indicata" not in msgs[1]
+            assert msgs[0].startswith("🎯 Usato sotto target (350 €)")
+            assert msgs[1].startswith("🎯 Usato sotto target (350 €)")
             assert msgs[2].startswith("🎯 Ricondizionato eccellente sotto target (350 €)")
             assert msgs[3].startswith("ℹ️ iPhone 15: altri 1")      # il nuovo a 440 €
             assert not any("x-38" in m or "x-39" in m for m in msgs)  # batteria 89%, sopra 350

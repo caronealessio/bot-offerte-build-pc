@@ -45,7 +45,8 @@ Il `--dry-run` modifica comunque `data/stato.json`: fai una copia prima e ripris
 - Etichette usato: ✅ ≤ tetto · 🟡 50-60% del nuovo · 🔴 <50% = possibile truffa (si avvisa sempre).
 - Nuovo: 📉 avviso se ≤90% della mediana a 30 giorni o se è il minimo storico (dopo 7 giorni di storico).
 - Senza offerte del nuovo (5700X3D, RX 7900 GRE): riferimento = mediana dell'usato (🟡 <85%, 🔴 <75%).
-- Segnali ⚠️: parole sospette nella descrizione (bonifico, whatsapp, telefono...), venditori eBay con <10 feedback o <97% di positivi, Subito "solo ritiro".
+- Formato avvisi (28/11/2026, stile canale offerte, senza immagine): etichetta · fonte, 📌 titolo, 👉 link intero, 💰 prezzo totale, 🚚 venditore/spedizione; Alessio ha chiesto di NON mostrare né la riga 📊 dei riferimenti né i segnali ⚠️ (le funzioni segnali_* restano in prezzi.py/matching.py ma non sono più usate nei messaggi; per gli iPhone sparisce anche "batteria non indicata").
+- Segnali (calcolati ma non mostrati): parole sospette nella descrizione (bonifico, whatsapp, telefono...), venditori eBay con <10 feedback o <97% di positivi, Subito "solo ritiro".
 - Annuncio già segnalato: nessun nuovo messaggio, salvo ribasso ≥5% ("📉 Ribassato"). Finché resta online non viene dimenticato.
 - RX 9060 XT e RTX 5060 Ti: "16GB" obbligatorio in titolo o descrizione (`richiede:` in config.yaml).
 - Primo giro: massimo 3 avvisi per prodotto; poi 8. Riepilogo il lunedì. Avviso se una fonte fallisce 3 esecuzioni di fila.

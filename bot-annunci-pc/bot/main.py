@@ -15,9 +15,9 @@ from pathlib import Path
 
 import yaml
 
-from .common import Annuncio, Http, fmt_euro
-from .matching import corrisponde, da_scartare, richiesti_ok, segnali_sospetti
-from .prezzi import (BATTERIA_MIN_USATO, batteria, calcola_riferimenti, migliore_offerta, segnali_venditore, segnali_vinted,
+from .common import Annuncio, Http, fmt_euro, prezzo_breve
+from .matching import corrisponde, da_scartare, richiesti_ok
+from .prezzi import (batteria, calcola_riferimenti, migliore_offerta,
                      stato_prodotto, totale_vinted, usato_da_testo, valuta_target, valuta_usato)
 from .sources import ebay, idealo, subito, trovaprezzi, vinted
 from .storico import ROMA, Stato, oggi, ora_iso
@@ -150,12 +150,12 @@ class Esecuzione:
         stelle = f" · ⭐ {best.stelle:.1f}" if best.stelle else ""
         rec = f" ({best.recensioni} recensioni)" if best.recensioni else ""
         self.tg.invia(
-            f"📉 <b>Calo di prezzo sul NUOVO — {esc(p['nome'])}</b>\n"
-            f"{esc(best.titolo[:150])}\n"
-            f"💶 <b>{fmt_euro(best.totale)}</b> spedizione inclusa\n"
-            f"🏪 {esc(best.negozio)}{stelle}{rec} · {fonte}\n"
-            f"📊 {esc(motivo)}\n"
-            f"🔗 <a href=\"{esc(best.url)}\">Vai all'offerta</a>"
+            f"📉 <b>Calo di prezzo sul NUOVO · {fonte}</b>\n"
+            f"📌 {esc(best.titolo[:150])}\n\n"
+            f"👉 {esc(best.url)}\n\n"
+            f"💰 <b>{prezzo_breve(best.totale)}</b> spedizione inclusa\n"
+            f"🚚 Venduto da <i>{esc(best.negozio)}</i>{stelle}{rec}\n"
+            f"📊 {esc(motivo)}"
         )
         self.stato.segna_avviso_nuovo(pid, best.totale)
 
@@ -296,54 +296,39 @@ class Esecuzione:
               f"tetto {rif.tetto_usato}, " + (f"target {target}" if target else f"budget {budget}"))
 
     def _msg_usato(self, p, a: Annuncio, etichetta, rapporto, ribasso, rif) -> str:
-        if a.spedizione is None:
-            prezzo = f"<b>{fmt_euro(a.prezzo)}</b> (solo ritiro)"
-        elif a.spedizione == 0:
-            prezzo = f"<b>{fmt_euro(a.prezzo)}</b> + spedizione gratuita/non indicata"
-        else:
-            prezzo = f"{fmt_euro(a.prezzo)} + sped. {fmt_euro(a.spedizione)} = <b>{fmt_euro(a.totale)}</b>"
+        # stile "canale offerte": etichetta, 📌 titolo, 👉 link, 💰 prezzo, 🚚 venditore/spedizione
         if a.fonte == "Vinted":
             sped = f"sped. da {fmt_euro(a.spedizione_min)}" if a.spedizione_min is not None else "sped. stimata"
-            prezzo = (f"<b>{fmt_euro(a.totale)}</b> con commissione Vinted "
-                      f"(+ {sped} = {fmt_euro(totale_vinted(a))})")
+            prezzo = f"<b>{prezzo_breve(a.totale)}</b> (+ {sped} = {fmt_euro(totale_vinted(a))})"
+            spedizione = "commissione Vinted inclusa"
+        elif a.spedizione is None:
+            prezzo, spedizione = f"<b>{prezzo_breve(a.prezzo)}</b>", "solo ritiro"
+        elif a.spedizione == 0:
+            prezzo, spedizione = f"<b>{prezzo_breve(a.prezzo)}</b>", "spedizione gratuita/non indicata"
+        else:
+            prezzo = f"<b>{prezzo_breve(a.totale)}</b>"
+            spedizione = f"spedizione inclusa ({fmt_euro(a.spedizione)})"
         if rapporto is not None:
-            prezzo += f" ({rapporto * 100:.0f}% del nuovo)"
-        righe = [f"{etichetta} — <b>{esc(p['nome'])}</b>"]
+            prezzo += f" · {rapporto * 100:.0f}% del nuovo"
+        righe = [f"{etichetta} · <b>{esc(a.fonte)}</b>"]
         if ribasso:
             righe.append(f"📉 Ribassato: prima {fmt_euro(ribasso)}")
-        righe.append(esc(a.titolo[:150]))
-        righe.append(f"💶 {prezzo}")
-        info = " · ".join(x for x in [a.luogo, a.fonte, a.condizione, "negozio" if a.negozio else ""] if x)
-        righe.append(f"📍 {esc(info)}")
-        if a.fonte == "eBay" and a.venditore:
-            fb = f" ({a.feedback} feedback, {a.feedback_pct:.1f}%)" if a.feedback is not None and a.feedback_pct is not None else ""
-            righe.append(f"👤 {esc(a.venditore)}{fb}")
-        if a.fonte == "Vinted" and (a.feedback is not None or a.foto is not None):
-            info_v = [f"{a.feedback} recensioni" if a.feedback is not None else "",
-                      f"{a.foto} foto" if a.foto is not None else ""]
-            righe.append("👤 " + " · ".join(x for x in info_v if x))
-        rif_txt = []
-        if rif.nuovo_oggi:
-            rif_txt.append(f"nuovo oggi {fmt_euro(rif.nuovo_oggi)}")
-        if rif.mediana_nuovo:
-            rif_txt.append(f"mediana nuovo {fmt_euro(rif.mediana_nuovo)}")
-        if rif.mediana_usato:
-            rif_txt.append(f"mediana usato {fmt_euro(rif.mediana_usato)}")
-        if rif.tetto_usato:
-            rif_txt.append(f"tetto {fmt_euro(rif.tetto_usato)}")
-        if rif_txt:
-            righe.append("📊 " + " · ".join(rif_txt))
-        segnali = segnali_sospetti(a.titolo + " " + a.descrizione, self.cfg["sospetto_se_contiene"])
-        segnali += segnali_venditore(a)
-        segnali += segnali_vinted(a, rif.rif_nuovo)
-        if self.target(p) and stato_prodotto(a) in ("usato", "ricondizionato")                 and batteria(a.titolo + " " + a.descrizione) is None:
-            segnali.append(f"batteria non indicata (serve ≥{BATTERIA_MIN_USATO}%: chiedila al venditore)")
-        if segnali:
-            righe.append("⚠️ Segnali: " + esc(", ".join(dict.fromkeys(segnali))))
+        righe.append(f"📌 {esc(a.titolo[:150])}")
+        righe.append("")
+        righe.append(f"👉 {esc(a.url)}")
+        righe.append("")
+        righe.append(f"💰 {prezzo}")
+        venditore = esc(a.venditore) if a.venditore else ("negozio" if a.negozio else "privato")
+        dettagli = [spedizione, esc(a.luogo), esc(a.condizione)]
+        if a.fonte == "eBay" and a.feedback is not None and a.feedback_pct is not None:
+            dettagli.append(f"{a.feedback} feedback, {a.feedback_pct:.1f}%")
+        if a.fonte == "Vinted":
+            dettagli += [f"{a.feedback} recensioni" if a.feedback is not None else "",
+                         f"{a.foto} foto" if a.foto is not None else ""]
+        righe.append(f"🚚 Venduto da <i>{venditore}</i> · " + " · ".join(x for x in dettagli if x))
         if "TRUFFA" in etichetta:
             righe.append("🛡️ Paga solo con il pagamento interno della piattaforma o con PayPal \"beni e servizi\". "
                          "Prima chiedi una foto con un foglio con nome e data.")
-        righe.append(f"🔗 <a href=\"{esc(a.url)}\">Apri l'annuncio</a>")
         return "\n".join(righe)
 
     # ------------------------------------------------------------------
