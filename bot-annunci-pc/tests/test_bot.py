@@ -16,12 +16,26 @@ from bot.common import Annuncio, euro  # noqa: E402
 from bot.matching import corrisponde, da_scartare  # noqa: E402
 from bot.prezzi import (calcola_riferimenti, descrizione_italiana, segnali_venditore,  # noqa: E402
                         segnali_vinted, totale_vinted, valuta_usato)
-from bot.sources import ebay, idealo, subito, trovaprezzi, vinted  # noqa: E402
+from bot.sources import ebay, idealo, subito, trovaprezzi, vinted, wallapop  # noqa: E402
 from bot.storico import Stato  # noqa: E402
 from bot.telegram import Telegram  # noqa: E402
 
 CFG = yaml.safe_load((Path(__file__).resolve().parent.parent / "config.yaml").read_text(encoding="utf-8"))
 PROD = {p["id"]: p for p in CFG["prodotti"]}
+WALLAPOP_CERCA = wallapop.cerca
+wallapop.cerca = lambda http, q, **kw: []  # i test non vanno in rete: chi serve lo sostituisce
+
+
+def wp_item(i, titolo, prezzo, paese="IT", spedibile=True, riservato=False, citta="Torino"):
+    return {"id": f"w{i}", "user_id": "u1", "title": titolo, "description": "",
+            "price": {"amount": prezzo, "currency": "EUR"}, "reserved": {"flag": riservato},
+            "location": {"city": citta, "country_code": paese},
+            "shipping": {"item_is_shippable": spedibile, "user_allows_shipping": spedibile},
+            "web_slug": f"annuncio-{i}", "is_refurbished": {"flag": False}, "is_top_profile": {"flag": False}}
+
+
+def wp_json(items):
+    return {"data": {"section": {"payload": {"items": items}}}, "meta": {}}
 
 
 def subito_html(items):
@@ -600,6 +614,59 @@ def test_giro_iphone_vinted_descrizione():
             assert len(msgs) == 1 and "🎯 Nuovo sotto target" in msgs[0] and "nero" not in msgs[0], msgs
     finally:
         subito.cerca, trovaprezzi.cerca, vinted.cerca, idealo.cerca, vinted.dettagli = orig
+
+
+def test_parser_wallapop():
+    out = wallapop.parse(wp_json([
+        wp_item(1, "Sapphire Pulse RX 9060 XT 16GB", 330),
+        wp_item(2, "RX 9060 XT 16GB", 300, spedibile=False),                        # IT solo ritiro: tenuto
+        wp_item(3, "RX 9060 XT 16GB", 320, paese="ES", citta="Madrid"),             # ES spedibile: tenuto
+        wp_item(4, "RX 9060 XT 16GB", 280, paese="ES", spedibile=False),            # ES solo ritiro: scartato
+        wp_item(5, "RX 9060 XT 16GB", 290, riservato=True),                         # riservato: scartato
+    ]))
+    assert [a.id for a in out] == ["w1", "w2", "w3"]
+    assert out[0].url == "https://it.wallapop.com/item/annuncio-1" and out[0].spedizione == 0.0
+    assert out[1].spedizione is None
+    assert out[2].luogo == "Madrid (Spagna)" and out[2].fonte == "Wallapop"
+    u = wallapop.url_ricerca("rx 9060 xt", prezzo_min=57.5, prezzo_max=450)
+    assert "keywords=rx+9060+xt" in u and "min_sale_price=57" in u and "max_sale_price=450" in u
+    try:
+        wallapop.parse({"error": "x"})
+        assert False
+    except RuntimeError:
+        pass
+
+
+def test_giro_wallapop():
+    """Un annuncio Wallapop passa dagli stessi filtri dell'usato e arriva nel nuovo formato."""
+    tp_page = "<ul>" + tp_li("ASUS Dual RX 9060 XT 16GB", "Eprice", "550,00 €") + "</ul>"
+    orig = (subito.cerca, trovaprezzi.cerca, vinted.cerca, idealo.cerca, wallapop.cerca)
+    subito.cerca = lambda http, q, cat="informatica": []
+    trovaprezzi.cerca = lambda http, url: trovaprezzi.parse(tp_page)
+    idealo.cerca = lambda http, q: []
+    vinted.cerca = lambda http, q, **kw: []
+    chiamate = []
+    wallapop.cerca = lambda http, q, **kw: chiamate.append((q, kw)) or wallapop.parse(wp_json([
+        wp_item(1, "Sapphire Pulse RX 9060 XT 16GB", 360, paese="ES", citta="Madrid"),
+        wp_item(2, "PC gaming Ryzen 7 RX 9060 XT 16GB", 400),          # PC completo: escluso
+        wp_item(3, "RX 9060 XT 8GB", 250),                              # manca "16GB": escluso
+    ]))
+    try:
+        cfg = dict(CFG, prodotti=[PROD["rx9060xt16"]])
+        with tempfile.TemporaryDirectory() as d:
+            run = M.Esecuzione(cfg, Stato(Path(d) / "stato.json"), Telegram(dry_run=True))
+            msgs = []
+            run.tg.invia = msgs.append
+            run.nuovo(cfg["prodotti"][0])
+            run.usato(cfg["prodotti"][0])
+            assert chiamate and chiamate[0][0] == "rx 9060 xt" and chiamate[0][1]["prezzo_min"] > 20
+            assert len(msgs) == 1, msgs
+            m = msgs[0]
+            assert m.startswith("✅ Buon prezzo · <b>Wallapop</b>"), m
+            assert "👉 https://it.wallapop.com/item/annuncio-1" in m and "Madrid (Spagna)" in m, m
+            assert run.esiti["Wallapop"] == [True]
+    finally:
+        subito.cerca, trovaprezzi.cerca, vinted.cerca, idealo.cerca, wallapop.cerca = orig
 
 
 if __name__ == "__main__":

@@ -27,6 +27,7 @@ bot-annunci-pc/
   bot/sources/subito.py         # __NEXT_DATA__ → props.pageProps.initialState.items.originalList; prezzo "/price" SENZA punto migliaia ("1000")
   bot/sources/trovaprezzi.py    # li.listing_item ...; 404 = nessuna offerta
   bot/sources/vinted.py         # usato: pagina /catalog (Next.js self.__next_f.push → "productItem"); internazionale (FR/DE/ES); ricerca con `price_from` (= minimo 15% del nuovo) e, per i telefoni, `price_to` (= target più alto, 450): senza fascia di prezzo i 96 risultati erano cover o annunci troppo cari; pagina annuncio letta solo per gli avvisi (recensioni, foto, descrizione, spedizione) → prezzi.segnali_vinted
+  bot/sources/wallapop.py       # usato (28/11/2026): API pubblica api.wallapop.com/api/v3/search (header Accept json + X-DeviceOS: 0); mescola annunci IT ed ES (titoli tradotti), ES tenuti solo se spedibili; niente costo di spedizione (0 = non indicata), niente condizione; `order_by=newest` dà 0 risultati → ordinamento predefinito + min/max_sale_price; link it.wallapop.com/item/{web_slug}
   bot/sources/idealo.py         # nuovo (2ª fonte, niente marketplace) + offerte AliExpress: /risultati.html, JSON base64 in initialData['searchResult']
   bot/sources/ebay.py           # API Browse ufficiale (EBAY_CLIENT_ID/SECRET, facoltative)
   tests/test_bot.py             # test offline: python tests\test_bot.py
@@ -62,7 +63,7 @@ PC di Alessio: AM4, B450M micro-ATX, PCIe 3.0, case Q300L (GPU max 360 mm), alim
 ## Piano
 1. ✅ curl_cffi, correzioni matching/prezzi, esecuzione locale con l'Utilità di pianificazione.
 2. Raspberry Pi: installare Python + requirements, copiare `.env` e `data/stato.json`, cron ogni 10 min; poi disattivare l'attività Windows.
-3. ✅ Vinted, Idealo, AliExpress (solo tramite Idealo: la pagina AliExpress carica i prodotti con un'API firmata, non la usiamo).
+3. ✅ Vinted, Idealo, AliExpress, Wallapop (28/11/2026) (solo tramite Idealo: la pagina AliExpress carica i prodotti con un'API firmata, non la usiamo).
 4. Chiavi eBay (facoltative, le crea Alessio). Facebook Marketplace è escluso (richiede login).
 
 ## Regole operative

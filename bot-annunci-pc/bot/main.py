@@ -19,7 +19,7 @@ from .common import Annuncio, Http, fmt_euro, prezzo_breve
 from .matching import corrisponde, da_scartare, richiesti_ok
 from .prezzi import (batteria, calcola_riferimenti, migliore_offerta,
                      stato_prodotto, totale_vinted, usato_da_testo, valuta_target, valuta_usato)
-from .sources import ebay, idealo, subito, trovaprezzi, vinted
+from .sources import ebay, idealo, subito, trovaprezzi, vinted, wallapop
 from .storico import ROMA, Stato, oggi, ora_iso
 from .telegram import Telegram, esc
 
@@ -47,6 +47,7 @@ class Esecuzione:
         self.trovaprezzi_bloccato = False  # dopo un 403 non si insiste per il resto del giro
         self.vinted_bloccato = False       # idem per Vinted (ricerca e pagine annuncio)
         self.vinted_letti: set[str] = set()  # pagine annuncio Vinted già lette in questo giro
+        self.wallapop_bloccato = False     # idem per Wallapop
 
     # ------------------------------------------------------------------
     def _esito(self, fonte: str, ok: bool, err: str = ""):
@@ -182,6 +183,20 @@ class Esecuzione:
                 self._esito("Vinted", True)
             except Exception as e:  # noqa: BLE001
                 self._errore_vinted(p, e)
+        q_wallapop = p.get("wallapop") or (p.get("subito") or [None])[0]
+        if q_wallapop and not self.wallapop_bloccato:
+            try:
+                target = self.target(p)
+                for a in wallapop.cerca(self.http, q_wallapop, prezzo_min=prezzo_min,
+                                        prezzo_max=max(target.values()) if target else None):
+                    trovati[a.chiave] = a
+                self._esito("Wallapop", True)
+            except Exception as e:  # noqa: BLE001
+                self._esito("Wallapop", False, str(e))
+                print(f"[{p['id']}] Wallapop errore: {e}")
+                if "403" in str(e) or "429" in str(e):
+                    self.wallapop_bloccato = True
+                    print("Wallapop blocca: salto le altre richieste Wallapop in questo giro")
         for a in self.aliexpress.pop(p["id"], []):
             trovati[a.chiave] = a
         if p.get("ebay") and ebay.configurato():
