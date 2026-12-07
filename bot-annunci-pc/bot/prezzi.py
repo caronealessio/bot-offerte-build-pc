@@ -115,8 +115,32 @@ _BATTERIA = [
     r"(?:batter\w*|akku\w*|bater\w*|accu)\D{0,25}?(?<!\d)(\d{2,3})(?!\d)\s?(?:%|(?!\s?mah))",
     r"(?<!\d)(\d{2,3})\s?%\s?(?:di |de |d'|der )?(?:batter|akku|bater|accu|salute|sant[ée]|health|capaci)",
 ]
-# Telefoni usati e ricondizionati: batteria minima (il nuovo deve essere al 100%)
-BATTERIA_MIN_USATO = 98
+# Telefoni: batteria minima anche per usato e ricondizionato (07/12/2026: solo 100%)
+BATTERIA_MIN_USATO = 100
+# Batteria sostituita o non originale (IT/FR/DE/ES/EN); le negazioni ("mai sostituita") non contano
+_BATT_SOSTITUITA = (r"(batter\w*|bater[ií]\w*|akku|accu)\W+(\w+\W+){0,2}?(sostituit|cambiat|nuova|non originale|compatibile|"
+                    r"changée|remplacée|neuve|getauscht|gewechselt|neu\b|reemplazad|cambiad|nueva|replaced|new\b)"
+                    r"|(sostituit\w*|cambiat\w*|replaced|changé\w*|remplacé\w*)\W+(la\s+|the\s+|le\s+)?(batter|bater|akku)"
+                    r"|pezzo sconosciuto|pièce inconnue|unbekanntes teil|pieza desconocida|unknown part")
+_BATT_NEGATA = r"\b(mai|non|never|not|jamais|nie|nunca)\s+(stat[ao]\s+|été\s+|been\s+)?(sostituit|cambiat|replaced|changée|remplacée|getauscht|cambiad|reemplazad)\w*"
+
+
+def batteria_sostituita(testo: str) -> bool:
+    """True se il testo dice che la batteria è stata sostituita o non è originale."""
+    t = re.sub(r"\s+", " ", (testo or "").lower())
+    t = re.sub(_BATT_NEGATA, " ", t)
+    return bool(re.search(_BATT_SOSTITUITA, t))
+
+
+def verifica_testo(a: Annuncio, stato: str) -> tuple[bool, str]:
+    """Verifica senza IA (chiave assente o API non disponibile): batteria al 100% scritta
+    nell'annuncio, oppure telefono nuovo (sigillato = 100%). Ritorna (ok, nota batteria)."""
+    if stato == "nuovo":
+        return True, "100% (nuovo)"
+    b = batteria(a.titolo + " " + a.descrizione)
+    if b == 100:
+        return True, "100% (dal testo)"
+    return False, f"batteria al {b}%" if b else "batteria non indicata"
 
 
 def batteria(testo: str) -> int | None:
@@ -145,8 +169,9 @@ def usato_da_testo(testo: str) -> str | None:
 def stato_prodotto(a: Annuncio) -> str | None:
     """'nuovo', 'ricondizionato' (eccellente), 'usato' oppure None se l'annuncio non rientra.
     Nuovo: condizione "Nuovo" e niente nel testo che lo smentisca (batteria sotto il 100%,
-    "usato", "come nuovo"...). Se smentito diventa usato. Usato e ricondizionato: scartati
-    se la batteria indicata è sotto il 98%; se non è indicata passano (con un ⚠️ nell'avviso)."""
+    "usato", "come nuovo"...). Se smentito diventa usato. Scartati se la batteria indicata nel
+    testo è sotto BATTERIA_MIN_USATO o se è stata sostituita. Se non è indicata l'annuncio
+    passa qui: la decide poi la verifica (IA sulle foto, oppure verifica_testo)."""
     if a.fonte == "AliExpress":
         return None  # telefoni "nuovi" sotto prezzo da venditori esteri: troppi falsi
     testo = a.titolo + " " + a.descrizione
@@ -171,6 +196,8 @@ def stato_prodotto(a: Annuncio) -> str | None:
     if stato == "nuovo" and (b is not None and b < 100 or usato_da_testo(testo)):
         stato = "usato"  # condizione "Nuovo" smentita dal testo dell'annuncio
     if stato != "nuovo" and b is not None and b < BATTERIA_MIN_USATO:
+        return None
+    if stato != "nuovo" and batteria_sostituita(testo):  # su un nuovo "batteria nuova" è normale
         return None
     return stato
 

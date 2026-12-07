@@ -66,6 +66,8 @@ def parse(data: dict) -> list[Annuncio]:
             condizione=it.get("condition", ""),
             condizione_id=str(it.get("conditionId", "") or ""),
             descrizione=" ".join(it.get("buyingOptions", []) or []),
+            immagini=[u for u in [(it.get("image") or {}).get("imageUrl")]
+                      + [x.get("imageUrl") for x in it.get("additionalImages") or []] if u],
         ))
     return out
 

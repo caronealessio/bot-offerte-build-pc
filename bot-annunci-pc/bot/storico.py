@@ -26,7 +26,7 @@ class Stato:
             self.d = json.loads(path.read_text(encoding="utf-8"))
         else:
             self.d = {}
-        for k in ("visti", "nuovo", "usato", "avvisi_nuovo", "errori", "negozi_visti", "meta"):
+        for k in ("visti", "nuovo", "usato", "avvisi_nuovo", "errori", "negozi_visti", "meta", "verifiche"):
             self.d.setdefault(k, {})
         self._migra()
 
@@ -55,6 +55,18 @@ class Stato:
     def prezzo_visto(self, chiave: str) -> float | None:
         v = self.d["visti"].get(chiave)
         return v[1] if v else None
+
+    def dimentica(self, chiave: str):
+        """L'annuncio verrà riesaminato al prossimo giro (es. limite di verifiche IA raggiunto)."""
+        self.d["visti"].pop(chiave, None)
+
+    # ---------- verifiche IA (per non pagarle due volte) ----------
+    def verifica(self, chiave: str) -> tuple[bool, str] | None:
+        v = self.d["verifiche"].get(chiave)
+        return (v[1], v[2]) if v else None
+
+    def segna_verifica(self, chiave: str, ok: bool, nota: str):
+        self.d["verifiche"][chiave] = [oggi(), ok, nota]
 
     # ---------- storico NUOVO (minimo giornaliero) ----------
     def registra_nuovo(self, pid: str, prezzo: float):
@@ -141,6 +153,8 @@ class Stato:
     def pulisci(self, giorni: int = 75):
         lim = (date.fromisoformat(oggi()) - timedelta(days=giorni)).isoformat()
         self.d["visti"] = {k: v for k, v in self.d["visti"].items() if v[0] >= lim}
+        # una verifica vale finché l'annuncio è tra i visti
+        self.d["verifiche"] = {k: v for k, v in self.d["verifiche"].items() if k in self.d["visti"]}
         for pid, st in self.d["usato"].items():
             self.d["usato"][pid] = {k: v for k, v in st.items() if v[0] >= lim}
         lim_nuovo = (date.fromisoformat(oggi()) - timedelta(days=400)).isoformat()

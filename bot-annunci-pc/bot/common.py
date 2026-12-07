@@ -62,6 +62,8 @@ class Annuncio:
     condizione_id: str = ""        # codice condizione eBay (1000 nuovo, 2010 ricondizionato eccellente...)
     foto: int | None = None       # numero di foto (Vinted, dalla pagina dell'annuncio)
     spedizione_min: float | None = None  # Vinted: spedizione più economica, NON inclusa in totale
+    immagini: list[str] = field(default_factory=list)  # URL delle foto (lette dall'IA per i telefoni)
+    batteria_ok: str = ""          # esito della verifica batteria, mostrato nell'avviso ("100%, dalle foto")
 
     @property
     def chiave(self) -> str:

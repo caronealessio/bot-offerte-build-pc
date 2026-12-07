@@ -58,6 +58,8 @@ def parse(html: str) -> list[Annuncio]:
             venditore=str(adv.get("userId", "")),
             negozio=bool(adv.get("company")),
             condizione=cond_txt,
+            immagini=[i["cdnBaseUrl"] + "?rule=fullscreen-1x-auto"
+                      for i in it.get("images") or [] if i.get("cdnBaseUrl")],
         ))
     return out
 

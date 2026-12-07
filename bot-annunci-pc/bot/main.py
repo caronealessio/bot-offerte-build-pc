@@ -1,4 +1,4 @@
-"""Bot annunci PC: cerca usato e nuovo, avvisa su Telegram.
+"""Bot annunci PC (dal 07/12/2026 solo iPhone): cerca usato e nuovo, avvisa su Telegram.
 
 Uso:
     python -m bot.main                 # esecuzione normale
@@ -15,10 +15,12 @@ from pathlib import Path
 
 import yaml
 
+from . import ia
 from .common import Annuncio, Http, fmt_euro, prezzo_breve
 from .matching import corrisponde, da_scartare, richiesti_ok
 from .prezzi import (batteria, calcola_riferimenti, migliore_offerta,
-                     stato_prodotto, totale_vinted, usato_da_testo, valuta_target, valuta_usato)
+                     stato_prodotto, totale_vinted, usato_da_testo, valuta_target, valuta_usato,
+                     verifica_testo)
 from .sources import ebay, idealo, subito, trovaprezzi, vinted, wallapop
 from .storico import ROMA, Stato, oggi, ora_iso
 from .telegram import Telegram, esc
@@ -48,6 +50,13 @@ class Esecuzione:
         self.vinted_bloccato = False       # idem per Vinted (ricerca e pagine annuncio)
         self.vinted_letti: set[str] = set()  # pagine annuncio Vinted già lette in questo giro
         self.wallapop_bloccato = False     # idem per Wallapop
+        # verifica dei telefoni con l'IA (Claude): solo se c'è ANTHROPIC_API_KEY nel .env
+        cfg_ia = cfg.get("ia") or {}
+        self.ia_max = cfg_ia.get("max_per_giro", 40)
+        self.ia_errori = 0
+        self.ia: ia.Verificatore | None = None
+        if cfg_ia.get("attiva", True) and ia.configurata():
+            self.ia = ia.Verificatore(cfg_ia.get("modello", ia.MODELLO), cfg_ia.get("max_foto", ia.MAX_FOTO))
 
     # ------------------------------------------------------------------
     def _esito(self, fonte: str, ok: bool, err: str = ""):
@@ -226,6 +235,34 @@ class Esecuzione:
         except Exception as e:  # noqa: BLE001
             self._errore_vinted(p, e)
 
+    def _verifica_telefono(self, p: dict, a: Annuncio, stato: str) -> bool | None:
+        """Ultimo controllo prima di avvisare per un telefono: batteria al 100% e originale,
+        modello giusto, niente difetti gravi. Con l'IA legge testo e foto; senza, solo il testo.
+        Ritorna True (avvisa), False (scarta) o None (limite di verifiche del giro: si riprova dopo)."""
+        gia = self.stato.verifica(a.chiave)
+        if gia is not None:
+            ok, nota = gia
+        elif self.ia and self.ia_errori < 2:
+            if self.ia.chiamate >= self.ia_max:
+                return None
+            try:
+                ok, nota = ia.decidi(self.ia.verifica(a, p["nome"]))
+                self.stato.segna_verifica(a.chiave, ok, nota)
+                self._esito("IA (Claude)", True)
+                self.ia_errori = 0
+            except ia.ErroreIA as e:
+                # credito finito, chiave errata, API giù: si va avanti con le regole sul testo
+                self._esito("IA (Claude)", False, str(e))
+                self.ia_errori += 1
+                print(f"[{p['id']}] IA errore: {e}")
+                ok, nota = verifica_testo(a, stato)
+        else:
+            ok, nota = verifica_testo(a, stato)
+        print(f"[{p['id']}] {a.chiave} {a.totale} € {'OK' if ok else 'scartato'}: {nota}")
+        if ok:
+            a.batteria_ok = nota
+        return ok
+
     def riferimenti(self, pid: str):
         """Riferimenti di prezzo; la mediana dell'usato ignora i prezzi da truffa."""
         g = self.regole["giorni_mediana"]
@@ -286,12 +323,17 @@ class Esecuzione:
                     # la ricerca non dà la descrizione: la si legge prima di avvisare,
                     # perché spesso "Nuovo" è smentito dal testo ("1 mese di uso", "batteria 95%")
                     self._dettagli_vinted(p, a)
-                    stato = stato_prodotto(a)
-                    if not stato:
+                    if not stato_prodotto(a):
                         print(f"[{pid}] Vinted {a.id} scartato: batteria al "
-                              f"{batteria(a.titolo + ' ' + a.descrizione)}%")
+                              f"{batteria(a.titolo + ' ' + a.descrizione)}% o sostituita")
                         continue
-                    avvisa, etichetta, rapporto = valuta_target(a, stato, target, rif, self.regole)
+                    avvisa, etichetta, rapporto = valuta_target(a, stato_prodotto(a), target, rif, self.regole)
+                if avvisa:
+                    esito = self._verifica_telefono(p, a, stato_prodotto(a))
+                    if esito is None:
+                        self.stato.dimentica(a.chiave)  # troppe verifiche in questo giro: al prossimo
+                        continue
+                    avvisa = esito
             else:
                 avvisa, etichetta, rapporto = valuta_usato(a, rif, self.regole)
                 avvisa = avvisa and (not budget or a.totale <= budget)
@@ -333,6 +375,8 @@ class Esecuzione:
         righe.append(f"👉 {esc(a.url)}")
         righe.append("")
         righe.append(f"💰 {prezzo}")
+        if a.batteria_ok:
+            righe.append(f"🔋 Batteria {esc(a.batteria_ok)}")
         venditore = esc(a.venditore) if a.venditore else ("negozio" if a.negozio else "privato")
         dettagli = [spedizione, esc(a.luogo), esc(a.condizione)]
         if a.fonte == "eBay" and a.feedback is not None and a.feedback_pct is not None:
@@ -371,8 +415,8 @@ class Esecuzione:
             target = self.target(p)
             if target:
                 righe.append(
-                    f"<b>{esc(p['nome'])}</b>: nuovo {fmt_euro(rif.nuovo_oggi)} · target nuovo "
-                    f"<b>{fmt_euro(target.get('nuovo'))}</b> · ricondizionato <b>{fmt_euro(target.get('ricondizionato'))}</b>"
+                    f"<b>{esc(p['nome'])}</b>: nuovo {fmt_euro(rif.nuovo_oggi)} · target "
+                    + " · ".join(f"{k} <b>{fmt_euro(v)}</b>" for k, v in target.items())
                 )
                 continue
             righe.append(
@@ -439,6 +483,8 @@ def main(argv=None) -> int:
 
     stato.set_meta("ultima_esecuzione", ora_iso())
     stato.salva()
+    if run.ia:
+        print(f"Verifiche IA ({run.ia.modello}): {run.ia.chiamate}")
     print(f"Fatto. Messaggi inviati: {tg.inviati}")
     return 0
 

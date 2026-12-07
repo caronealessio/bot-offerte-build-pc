@@ -24,14 +24,24 @@ budget:
   ram: 180
 
 # --- Target per condizione (telefoni, spedizione inclusa) ---------------
-# Avviso per QUALSIASI annuncio sotto la cifra della sua condizione.
-# Batteria: il nuovo deve essere al 100%; usato e ricondizionato almeno al 98%
-# (se la percentuale non è indicata si avvisa con ⚠️ "batteria non indicata").
+# Avviso per QUALSIASI annuncio sotto la cifra della sua condizione (07/12/2026: 350 € per tutti).
+# Batteria: sempre al 100% e mai sostituita, letta dal testo o dalle foto (IA).
+# Se la percentuale non si trova da nessuna parte l'annuncio è scartato (un nuovo sigillato vale 100%).
 target:
   telefono:
-    nuovo: 450
+    nuovo: 350
     ricondizionato: 350     # solo "Ricondizionato - Eccellente/certificato" (eBay) o "come nuovo" (Subito, Vinted)
     usato: 350              # anche un "Nuovo" smentito dalla descrizione (es. batteria 99%)
+
+# --- Verifica con l'IA (Claude) -------------------------------------------
+# Prima di avvisare per un telefono, Claude legge titolo, descrizione e foto: modello giusto,
+# batteria al 100% (anche dallo screenshot), batteria non sostituita, niente difetti gravi.
+# Serve ANTHROPIC_API_KEY nel file .env; senza, il bot usa solo le regole sul testo.
+ia:
+  attiva: true
+  modello: claude-haiku-5-5   # scelto il 07/12/2026: circa 0,1 centesimi per annuncio con le foto
+  max_foto: 8                 # foto inviate per annuncio
+  max_per_giro: 40            # verifiche massime per esecuzione (le altre al giro dopo)
 
 # --- Filtri sui negozi (per calcolare il prezzo del nuovo) ------------
 negozi:
@@ -110,6 +120,7 @@ prodotti:
   - id: rx9060xt16
     nome: "RX 9060 XT 16GB"
     tipo: gpu
+    attivo: false             # già acquistata (07/12/2026)
     tutti: ["9060\\s?xt"]
     escludi: ["\\b8\\s?gb?\\b", "\\b8g\\b"]
     richiede: ["16\\s?g"]         # "16GB" deve comparire in titolo o descrizione (se no può essere l'8GB)
@@ -120,6 +131,7 @@ prodotti:
   - id: rx9070
     nome: "RX 9070"
     tipo: gpu
+    attivo: false             # già acquistata (07/12/2026)
     tutti: ["9070"]
     escludi: ["9070\\s?xt", "\\bxt\\b", "9070\\s?gre", "\\bgre\\b", "\\b12\\s?gb?\\b"]
     subito: ["rx 9070"]
@@ -129,6 +141,7 @@ prodotti:
   - id: rx9070xt
     nome: "RX 9070 XT"
     tipo: gpu
+    attivo: false             # già acquistata (07/12/2026)
     tutti: ["9070\\s?xt"]
     escludi: []
     subito: ["rx 9070 xt"]
@@ -138,6 +151,7 @@ prodotti:
   - id: rx7800xt
     nome: "RX 7800 XT"
     tipo: gpu
+    attivo: false             # già acquistata (07/12/2026)
     tutti: ["7800\\s?xt"]
     escludi: []
     subito: ["rx 7800 xt"]
@@ -147,6 +161,7 @@ prodotti:
   - id: rx7900gre
     nome: "RX 7900 GRE"
     tipo: gpu
+    attivo: false             # già acquistata (07/12/2026)
     tutti: ["7900\\s?gre"]
     escludi: []
     subito: ["rx 7900 gre"]
@@ -156,6 +171,7 @@ prodotti:
   - id: rx7900xt
     nome: "RX 7900 XT"
     tipo: gpu
+    attivo: false             # già acquistata (07/12/2026)
     tutti: ["7900\\s?xt"]
     escludi: ["7900\\s?xtx", "\\bxtx\\b"]
     subito: ["rx 7900 xt"]
@@ -165,6 +181,7 @@ prodotti:
   - id: rtx5060ti16
     nome: "RTX 5060 Ti 16GB"
     tipo: gpu
+    attivo: false             # già acquistata (07/12/2026)
     tutti: ["5060\\s?ti"]
     escludi: ["\\b8\\s?gb?\\b", "\\b8g\\b"]
     richiede: ["16\\s?g"]
@@ -175,6 +192,7 @@ prodotti:
   - id: rtx5070ti
     nome: "RTX 5070 Ti"
     tipo: gpu
+    attivo: false             # già acquistata (07/12/2026)
     tutti: ["5070\\s?ti"]
     escludi: []
     subito: ["rtx 5070 ti"]
@@ -184,6 +202,7 @@ prodotti:
   - id: rtx4070tis
     nome: "RTX 4070 Ti Super"
     tipo: gpu
+    attivo: false             # già acquistata (07/12/2026)
     tutti: ["4070\\s?ti", "super"]
     escludi: []
     subito: ["4070 ti super"]
@@ -235,13 +254,13 @@ prodotti:
     trovaprezzi: "https://www.trovaprezzi.it/prezzo_processori_ryzen_7_5800x3d.aspx?sort=prezzo_totale"
 
   # ---------------- IPHONE (dal 15 in poi) ----------------
-  # Solo NUOVO o RICONDIZIONATO ECCELLENTE. Le cifre sono in target -> telefono (in alto)
+  # Nuovo, ricondizionato e usato, tutti a 350 € e batteria 100%: vedi target e ia (in alto)
+  # Esclusi 16e e 17e (la linea "economica", ex SE) e iPhone Air
   # Prezzo del nuovo solo da Idealo: niente Trovaprezzi, che blocca se chiamato troppo
 
   - id: iphone15
     nome: "iPhone 15"
     tipo: telefono
-    attivo: false             # ricerca iPhone sospesa (27/11/2026)
     tutti: ["iphone\\s?15(?!\\s?(pro|plus|\\+))"]
     escludi: ["\\bpro\\b", "\\bplus\\b", "\\bmax\\b"]
     subito_categoria: telefonia
@@ -252,7 +271,6 @@ prodotti:
   - id: iphone15plus
     nome: "iPhone 15 Plus"
     tipo: telefono
-    attivo: false             # ricerca iPhone sospesa (27/11/2026)
     tutti: ["iphone\\s?15\\s?(plus|\\+)"]
     escludi: ["\\bpro\\b"]
     subito_categoria: telefonia
@@ -263,7 +281,6 @@ prodotti:
   - id: iphone15pro
     nome: "iPhone 15 Pro"
     tipo: telefono
-    attivo: false             # ricerca iPhone sospesa (27/11/2026)
     tutti: ["iphone\\s?15\\s?pro"]
     escludi: ["\\bmax\\b"]
     subito_categoria: telefonia
@@ -274,7 +291,6 @@ prodotti:
   - id: iphone15promax
     nome: "iPhone 15 Pro Max"
     tipo: telefono
-    attivo: false             # ricerca iPhone sospesa (27/11/2026)
     tutti: ["iphone\\s?15\\s?pro\\s?max"]
     escludi: []
     subito_categoria: telefonia
@@ -296,7 +312,6 @@ prodotti:
   - id: iphone16
     nome: "iPhone 16"
     tipo: telefono
-    attivo: false             # ricerca iPhone sospesa (27/11/2026)
     tutti: ["iphone\\s?16(?!\\s?(e\\b|pro|plus|\\+))"]
     escludi: ["\\bpro\\b", "\\bplus\\b", "\\bmax\\b"]
     subito_categoria: telefonia
@@ -307,7 +322,6 @@ prodotti:
   - id: iphone16plus
     nome: "iPhone 16 Plus"
     tipo: telefono
-    attivo: false             # ricerca iPhone sospesa (27/11/2026)
     tutti: ["iphone\\s?16\\s?(plus|\\+)"]
     escludi: ["\\bpro\\b"]
     subito_categoria: telefonia
@@ -318,7 +332,6 @@ prodotti:
   - id: iphone16pro
     nome: "iPhone 16 Pro"
     tipo: telefono
-    attivo: false             # ricerca iPhone sospesa (27/11/2026)
     tutti: ["iphone\\s?16\\s?pro"]
     escludi: ["\\bmax\\b"]
     subito_categoria: telefonia
@@ -329,7 +342,6 @@ prodotti:
   - id: iphone16promax
     nome: "iPhone 16 Pro Max"
     tipo: telefono
-    attivo: false             # ricerca iPhone sospesa (27/11/2026)
     tutti: ["iphone\\s?16\\s?pro\\s?max"]
     escludi: []
     subito_categoria: telefonia
@@ -351,7 +363,6 @@ prodotti:
   - id: iphone17
     nome: "iPhone 17"
     tipo: telefono
-    attivo: false             # ricerca iPhone sospesa (27/11/2026)
     tutti: ["iphone\\s?17(?!\\s?(e\\b|pro|plus|\\+|air))"]
     escludi: ["\\bpro\\b", "\\bmax\\b", "\\bair\\b"]
     subito_categoria: telefonia
@@ -362,7 +373,7 @@ prodotti:
   - id: iphoneair
     nome: "iPhone Air"
     tipo: telefono
-    attivo: false             # ricerca iPhone sospesa (27/11/2026)
+    attivo: false             # non interessa (07/12/2026)
     tutti: ["iphone\\s?(17\\s?)?air"]
     escludi: []
     subito_categoria: telefonia
@@ -373,7 +384,6 @@ prodotti:
   - id: iphone17pro
     nome: "iPhone 17 Pro"
     tipo: telefono
-    attivo: false             # ricerca iPhone sospesa (27/11/2026)
     tutti: ["iphone\\s?17\\s?pro"]
     escludi: ["\\bmax\\b"]
     subito_categoria: telefonia
@@ -384,7 +394,6 @@ prodotti:
   - id: iphone17promax
     nome: "iPhone 17 Pro Max"
     tipo: telefono
-    attivo: false             # ricerca iPhone sospesa (27/11/2026)
     tutti: ["iphone\\s?17\\s?pro\\s?max"]
     escludi: []
     subito_categoria: telefonia

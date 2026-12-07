@@ -2,6 +2,7 @@
 Esegui con:  python -m pytest -q   (oppure  python tests/test_bot.py)
 """
 import json
+import os
 import sys
 import tempfile
 from datetime import datetime, timedelta
@@ -22,6 +23,7 @@ from bot.telegram import Telegram  # noqa: E402
 
 CFG = yaml.safe_load((Path(__file__).resolve().parent.parent / "config.yaml").read_text(encoding="utf-8"))
 PROD = {p["id"]: p for p in CFG["prodotti"]}
+os.environ.pop("ANTHROPIC_API_KEY", None)  # i test non chiamano mai l'IA vera
 WALLAPOP_CERCA = wallapop.cerca
 wallapop.cerca = lambda http, q, **kw: []  # i test non vanno in rete: chi serve lo sostituisce
 
@@ -333,7 +335,8 @@ def vinted_item_html(iid="555", feedback=0, foto=1, descrizione="Vendo scheda", 
         {"data": {"business": False, "feedback_count": feedback, "feedback_reputation": 1,
                   "item_id": iid, "name": "pippo"}},
         {"data": {"accessibility_label": "RX", "is_closed": False, "item_id": iid,
-                  "photos": [{"id": f"f{i}", "is_main": i == 0} for i in range(foto)]}},
+                  "photos": [{"id": f"f{i}", "is_main": i == 0, "url": f"https://img/{i}.webp"}
+                             for i in range(foto)]}},
     ]
     if sped is not None:
         dati.append({"shipping": {"type": "shipping", "originalPrice": {"amount": "4.35"},
@@ -356,6 +359,7 @@ IT = "Vendo scheda video usata pochi mesi, perfettamente funzionante con scatola
 def test_parser_vinted_dettagli_e_commissione():
     a = vinted.parse_dettagli(vinted_item_html(feedback=3, foto=4, descrizione="Ciao", sped="0"), vinted_ad())
     assert a.feedback == 3 and a.foto == 4 and a.descrizione == "Ciao" and a.spedizione_min == 0
+    assert a.immagini == [f"https://img/{i}.webp" for i in range(4)]
     a = vinted.parse_dettagli(vinted_item_html(sped=None), vinted_ad())
     assert a.spedizione_min is None and a.feedback == 0 and a.foto == 1
     # commissione stimata quando manca totalItemPrice: 5% + 0,70 €
@@ -452,9 +456,10 @@ def test_giro_vinted_segnali_e_blocco():
 
 def test_prodotti_attivi():
     ids = [p["id"] for p in M.attivi(CFG)]
-    assert "rx9060xt16" in ids
-    assert "r7_5700x3d" not in ids and "ddr4_32_3600" not in ids   # CPU e RAM già acquistate
-    assert not any(p.startswith("iphone") for p in ids)            # iPhone sospesi (27/11/2026)
+    # 07/12/2026: componenti PC tutti acquistati, solo iPhone dal 15 (niente 16e, 17e, Air)
+    assert ids == ["iphone15", "iphone15plus", "iphone15pro", "iphone15promax", "iphone16", "iphone16plus",
+                   "iphone16pro", "iphone16promax", "iphone17", "iphone17pro", "iphone17promax"], ids
+    assert CFG["target"]["telefono"] == {"nuovo": 350, "ricondizionato": 350, "usato": 350}
 
 
 def test_matching_iphone():
@@ -486,9 +491,13 @@ def test_stato_prodotto():
     assert stato_prodotto(v("Nuovo senza cartellino")) == "nuovo"
     assert stato_prodotto(v("Ottime condizioni")) == "usato"
     assert stato_prodotto(v("Ottime condizioni", "ricondizionato")) == "usato"     # ricondizionato non eccellente
-    assert stato_prodotto(v("Ottime", "batteria al 98%")) == "usato"
-    assert stato_prodotto(v("Ottime", "salute batteria 97%")) is None              # usato: serve >= 98%
-    assert stato_prodotto(v("Nuovo con cartellino", "batteria 99%")) == "usato"   # il nuovo deve essere al 100%
+    assert stato_prodotto(v("Ottime", "batteria al 100%")) == "usato"
+    assert stato_prodotto(v("Ottime")) == "usato"                                   # batteria da verificare dopo
+    assert stato_prodotto(v("Ottime", "batteria al 99%")) is None                  # serve il 100% (07/12/2026)
+    assert stato_prodotto(v("Ottime", "batteria 100%, batteria sostituita")) is None
+    assert stato_prodotto(v("Nuovo con cartellino", "sigillato, batteria nuova")) == "nuovo"
+    assert stato_prodotto(v("Nuovo con cartellino", "batteria 99%")) is None      # smentito e sotto il 100%
+    assert stato_prodotto(v("Nuovo con cartellino", "usato un mese, batteria 100%")) == "usato"
     assert stato_prodotto(v("Nuovo con cartellino", "batteria 100%")) == "nuovo"
     assert stato_prodotto(v("Come nuovo", "ricondizionato, batteria 90%")) is None
     assert stato_prodotto(Annuncio("AliExpress", "1", "iPhone 15", 300, 0, "u", condizione="Nuovo (via Idealo)")) is None
@@ -501,22 +510,24 @@ def test_parser_ebay_condizione():
 
 
 def test_giro_iphone_target():
-    """Nuovo <= 450, ricondizionato eccellente <= 350, tutto il resto ignorato."""
+    """Target 350 € per tutto; senza IA la batteria deve essere al 100% scritta nel testo
+    (o telefono nuovo), mai sostituita."""
     def it(i, titolo, prezzo, cond, body=""):
         x = sub_item(i, titolo, prezzo, sped=None, body=body)
         x["features"]["/item_condition"] = {"values": [{"key": "1", "value": cond}]}
         return x
     sub_page = subito_html([
-        it(30, "iPhone 15 128GB sigillato", 440, "Nuovo"),                                        # 🎯 nuovo
-        it(31, "iPhone 15 128GB", 460, "Nuovo"),                                                  # sopra 450
-        it(32, "iPhone 15 ricondizionato", 340, "Come nuovo", body="ricondizionato perfetto"),    # 🎯 ricond.
-        it(33, "iPhone 15 ricondizionato", 380, "Come nuovo", body="ricondizionato"),             # sopra 350
-        it(34, "iPhone 15 ricondizionato grado B", 300, "Come nuovo"),                            # grado B
-        it(35, "iPhone 15 usato", 300, "Ottimo"),                                                 # 🎯 usato, ⚠️ batteria
-        it(37, "iPhone 15 usato", 320, "Ottimo", body="batteria al 99%"),                         # 🎯 usato
-        it(38, "iPhone 15 usato", 290, "Ottimo", body="batteria all'89%"),                        # batteria < 98%
-        it(39, "iPhone 15 usato", 360, "Ottimo", body="batteria 100%"),                           # sopra 350
-        it(36, "Cover iPhone 15", 25, "Nuovo"),                                                   # accessorio
+        it(30, "iPhone 15 128GB sigillato", 340, "Nuovo"),                                         # 🎯 nuovo
+        it(31, "iPhone 15 128GB", 360, "Nuovo"),                                                   # sopra 350
+        it(32, "iPhone 15 ricondizionato", 320, "Come nuovo", body="ricondizionato perfetto"),     # batteria ?
+        it(33, "iPhone 15 ricondizionato", 330, "Come nuovo", body="ricondizionato, batteria 100%"),  # 🎯
+        it(34, "iPhone 15 ricondizionato grado B", 300, "Come nuovo"),                             # grado B
+        it(35, "iPhone 15 usato", 300, "Ottimo"),                                                  # batteria ?
+        it(37, "iPhone 15 usato", 320, "Ottimo", body="batteria al 99%"),                          # < 100%
+        it(38, "iPhone 15 usato", 310, "Ottimo", body="salute batteria 100%"),                     # 🎯 usato
+        it(40, "iPhone 15 usato", 305, "Ottimo", body="batteria 100% sostituita a ottobre"),       # sostituita
+        it(39, "iPhone 15 usato", 360, "Ottimo", body="batteria 100%"),                            # sopra 350
+        it(36, "Cover iPhone 15", 25, "Nuovo"),                                                    # accessorio
     ])
     categorie = []
     orig = (subito.cerca, trovaprezzi.cerca, vinted.cerca, idealo.cerca)
@@ -530,20 +541,20 @@ def test_giro_iphone_target():
     try:
         with tempfile.TemporaryDirectory() as d:
             run = M.Esecuzione(CFG, Stato(Path(d) / "stato.json"), Telegram(dry_run=True))
+            assert run.ia is None
             msgs = []
             run.tg.invia = msgs.append
-            run.nuovo(PROD["iphone15"])            # 600 > 450: nessun avviso
+            run.nuovo(PROD["iphone15"])            # 600 > 350: nessun avviso
             assert msgs == []
             run.usato(PROD["iphone15"])
-            assert len(msgs) == 4, msgs     # primo giro: massimo 3 avvisi, dal più economico, + "altri 1"
-            assert msgs[0].startswith("🎯 Usato sotto target (350 €)")
-            assert msgs[1].startswith("🎯 Usato sotto target (350 €)")
-            assert msgs[2].startswith("🎯 Ricondizionato eccellente sotto target (350 €)")
-            assert msgs[3].startswith("ℹ️ iPhone 15: altri 1")      # il nuovo a 440 €
-            assert not any("x-38" in m or "x-39" in m for m in msgs)  # batteria 89%, sopra 350
+            assert len(msgs) == 3, msgs
+            assert msgs[0].startswith("🎯 Usato sotto target (350 €)") and "x-38" in msgs[0]
+            assert "🔋 Batteria 100% (dal testo)" in msgs[0]
+            assert msgs[1].startswith("🎯 Ricondizionato eccellente sotto target (350 €)") and "x-33" in msgs[1]
+            assert msgs[2].startswith("🎯 Nuovo sotto target (350 €)") and "🔋 Batteria 100% (nuovo)" in msgs[2]
             assert categorie == ["telefonia"]
         # nuovo sotto target su Idealo: avviso
-        idealo.cerca = lambda http, q: idealo.parse(idealo_html([idealo_item("Apple iPhone 15 128GB", 449, "Amazon.it")]))
+        idealo.cerca = lambda http, q: idealo.parse(idealo_html([idealo_item("Apple iPhone 15 128GB", 349, "Amazon.it")]))
         with tempfile.TemporaryDirectory() as d:
             run = M.Esecuzione(CFG, Stato(Path(d) / "stato.json"), Telegram(dry_run=True))
             msgs = []
@@ -552,6 +563,91 @@ def test_giro_iphone_target():
             assert len(msgs) == 1 and "sotto il tuo target" in msgs[0]
     finally:
         subito.cerca, trovaprezzi.cerca, vinted.cerca, idealo.cerca = orig
+
+
+def test_batteria_sostituita():
+    from bot.prezzi import batteria_sostituita
+    for t in ["batteria sostituita da poco", "Batteria cambiata a ottobre, 100%", "batteria nuova 100%",
+              "ho sostituito la batteria", "batterie changée", "Akku getauscht", "battery replaced",
+              "salute batteria: pezzo sconosciuto", "batería reemplazada"]:
+        assert batteria_sostituita(t), t
+    for t in ["batteria mai sostituita, 100%", "batteria originale 100%", "batteria non cambiata",
+              "salute batteria 100%", "never replaced battery", "", "iPhone 15 nuovo"]:
+        assert not batteria_sostituita(t), t
+
+
+def _verifica(**kw):
+    from bot.ia import Verifica
+    base = dict(modello_letto="iPhone 15", modello_diverso=False, batteria=100, batteria_da="foto",
+                batteria_sostituita=False, problemi=[], motivo="ok")
+    return Verifica(**{**base, **kw})
+
+
+def test_ia_decidi():
+    from bot.ia import decidi
+    assert decidi(_verifica()) == (True, "100%, dalle foto, originale")
+    assert decidi(_verifica(batteria_da="sigillato")) == (True, "100%, sigillato, originale")
+    assert decidi(_verifica(batteria=99)) == (False, "batteria al 99%")
+    assert decidi(_verifica(batteria=None, batteria_da="nessuna")) == (False, "batteria non indicata")
+    assert decidi(_verifica(batteria_sostituita=True)) == (False, "batteria sostituita")
+    assert decidi(_verifica(modello_diverso=True, modello_letto="iPhone 13")) == (False, "modello diverso (iPhone 13)")
+    assert decidi(_verifica(problemi=["schermo rotto"])) == (False, "schermo rotto")
+
+
+def test_giro_iphone_con_ia():
+    """Con l'IA: la batteria si legge anche dalle foto; verifiche salvate (non si pagano due volte);
+    oltre il limite del giro l'annuncio si rimanda; se l'API fallisce si usano le regole sul testo."""
+    from bot import ia
+    sub_page = subito_html([sub_item(i, "iPhone 15 128GB", 300 + i, sped=None) for i in range(1, 5)])
+    orig = (subito.cerca, trovaprezzi.cerca, vinted.cerca, idealo.cerca)
+    subito.cerca = lambda http, q, cat="informatica": subito.parse(sub_page)
+    idealo.cerca = lambda http, q: []
+    vinted.cerca = lambda http, q, **kw: []
+
+    class FintaIA:
+        modello, chiamate = "finta", 0
+        risposte = {"1": _verifica(), "2": _verifica(batteria=95), "3": _verifica(batteria=None, batteria_da="nessuna")}
+
+        def verifica(self, a, nome):
+            self.chiamate += 1
+            assert nome == "iPhone 15"
+            if a.id not in self.risposte:
+                raise ia.ErroreIA("API 529: overloaded")
+            return self.risposte[a.id]
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            stato = Stato(Path(d) / "stato.json")
+            run = M.Esecuzione(CFG, stato, Telegram(dry_run=True))
+            run.ia, run.ia_max = FintaIA(), 3
+            msgs = []
+            run.tg.invia = msgs.append
+            run.usato(PROD["iphone15"])
+            # 1 ok (foto), 2 batteria 95%, 3 senza batteria, 4 oltre il limite: rimandato
+            assert len(msgs) == 1 and "x-1" in msgs[0] and "🔋 Batteria 100%, dalle foto, originale" in msgs[0], msgs
+            assert run.ia.chiamate == 3 and stato.verifica("Subito:2") == (False, "batteria al 95%")
+            assert not stato.visto("Subito:4") and stato.visto("Subito:3")
+            # giro dopo: il 4 viene verificato, l'API fallisce -> regole sul testo (batteria non scritta: scartato)
+            run2 = M.Esecuzione(CFG, stato, Telegram(dry_run=True))
+            run2.ia = FintaIA()
+            run2.tg.invia = msgs.append
+            run2.usato(PROD["iphone15"])
+            assert run2.ia.chiamate == 1 and len(msgs) == 1 and run2.esiti["IA (Claude)"] == [False]
+            assert stato.verifica("Subito:4") is None and stato.visto("Subito:4")
+    finally:
+        subito.cerca, trovaprezzi.cerca, vinted.cerca, idealo.cerca = orig
+
+
+def test_parser_foto():
+    x = sub_item(1, "iPhone 15", 300)
+    x["images"] = [{"cdnBaseUrl": "https://images.sbito.it/a"}, {"cdnBaseUrl": "https://images.sbito.it/b"}]
+    assert subito.parse(subito_html([x]))[0].immagini == [
+        "https://images.sbito.it/a?rule=fullscreen-1x-auto", "https://images.sbito.it/b?rule=fullscreen-1x-auto"]
+    w = wp_item(1, "iPhone 15", 300)
+    w["images"] = [{"urls": {"small": "s", "big": "https://cdn.wallapop.com/1.jpg"}}]
+    assert wallapop.parse(wp_json([w]))[0].immagini == ["https://cdn.wallapop.com/1.jpg"]
+    e = {"itemSummaries": [{"itemId": "1", "title": "iPhone 15", "price": {"value": "300", "currency": "EUR"},
+                            "itemWebUrl": "u", "image": {"imageUrl": "i0"}, "additionalImages": [{"imageUrl": "i1"}]}]}
+    assert ebay.parse(e)[0].immagini == ["i0", "i1"]
 
 
 def test_usato_da_testo():
@@ -579,7 +675,8 @@ def test_usato_da_testo():
                                          condizione="Nuovo senza cartellino", descrizione=desc)
     assert stato_prodotto(v("iPhone 16")) == "nuovo"
     assert stato_prodotto(v("iPhone 16 come nuovo")) == "usato"
-    assert stato_prodotto(v("iPhone 16", "Usato un mese, batteria 98%")) == "usato"
+    assert stato_prodotto(v("iPhone 16", "Usato un mese, batteria 100%")) == "usato"
+    assert stato_prodotto(v("iPhone 16", "Usato un mese, batteria 98%")) is None
     assert stato_prodotto(v("iPhone 16", "Usato un mese, batteria 95%")) is None
 
 
@@ -591,9 +688,9 @@ def test_url_ricerca_vinted():
 
 def test_giro_iphone_vinted_descrizione():
     """Vinted "Nuovo con cartellino" sotto target: si legge la descrizione prima di avvisare.
-    Batteria sotto il 98%: niente avviso. La ricerca chiede la fascia di prezzo utile."""
+    Batteria sotto il 100%: niente avviso. La ricerca chiede la fascia di prezzo utile."""
     chiamate = {}
-    annunci = [vinted_ad(400.0, "Nuovo con cartellino"), vinted_ad(420.0, "Nuovo con cartellino")]
+    annunci = [vinted_ad(320.0, "Nuovo con cartellino"), vinted_ad(330.0, "Nuovo con cartellino")]
     annunci[0].titolo, annunci[0].id, annunci[0].url = "iPhone 15 128GB", "701", "u701"
     annunci[1].titolo, annunci[1].id, annunci[1].url = "iPhone 15 128GB nero", "702", "u702"
     descr = {"701": "Nuovo sigillato, mai aperto", "702": "Usato due mesi, batteria 96%"}
@@ -610,7 +707,7 @@ def test_giro_iphone_vinted_descrizione():
             run.tg.invia = msgs.append
             run.nuovo(PROD["iphone15"])
             run.usato(PROD["iphone15"])
-            assert chiamate["prezzo_max"] == 450 and chiamate["prezzo_min"] >= 20
+            assert chiamate["prezzo_max"] == 350 and chiamate["prezzo_min"] >= 20
             assert len(msgs) == 1 and "🎯 Nuovo sotto target" in msgs[0] and "nero" not in msgs[0], msgs
     finally:
         subito.cerca, trovaprezzi.cerca, vinted.cerca, idealo.cerca, vinted.dettagli = orig

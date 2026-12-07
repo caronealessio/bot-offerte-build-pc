@@ -67,6 +67,7 @@ def parse(data: dict) -> list[Annuncio]:
             venditore=str(it.get("user_id", "")),
             negozio=bool((it.get("is_top_profile") or {}).get("flag")),
             condizione="ricondizionato" if (it.get("is_refurbished") or {}).get("flag") else "",
+            immagini=[u for u in ((im.get("urls") or {}).get("big") for im in it.get("images") or []) if u],
         ))
     return out
 

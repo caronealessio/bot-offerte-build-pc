@@ -121,6 +121,7 @@ def parse_dettagli(html: str, a: Annuncio) -> Annuncio:
     foto = _oggetto(f, r'"item_id":"' + iid + r'","photos":\[')
     if isinstance(foto, list):
         a.foto = len(foto)
+        a.immagini = [p["url"] for p in foto if isinstance(p, dict) and p.get("url")]
     sped = _oggetto(f, r'"shipping":\{(?="type":"shipping")')
     if isinstance(sped, dict):
         # prezzo finale (con eventuale promo) dell'opzione più economica; altrimenti quello pieno
