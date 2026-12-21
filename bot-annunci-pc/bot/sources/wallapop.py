@@ -1,7 +1,8 @@
 """Wallapop: API pubblica di ricerca usata dal sito (api.wallapop.com/api/v3/search).
 
 La ricerca è nazionale ma mescola annunci italiani e spagnoli (titoli già tradotti in italiano).
-Gli spagnoli si tengono solo se spedibili: Wallapop spedisce dalla Spagna all'Italia.
+Si tengono solo gli annunci acquistabili su Wallapop (spedizione col pagamento protetto):
+`is_shippable=true` nella ricerca (filtra solo in parte) e controllo `shipping` sui risultati.
 Il costo di spedizione non è nei risultati: spedizione 0 = "non indicata".
 Niente condizione né recensioni nei risultati. `order_by=newest` restituisce 0 risultati:
 si usa l'ordinamento predefinito (pertinenza), con la fascia di prezzo per togliere gli accessori.
@@ -26,7 +27,8 @@ PAESI = {"ES": "Spagna", "PT": "Portogallo"}
 
 
 def url_ricerca(query: str, prezzo_min: float | None = None, prezzo_max: float | None = None) -> str:
-    params = {"source": "search_box", "keywords": query, "latitude": LAT, "longitude": LON}
+    params = {"source": "search_box", "keywords": query, "latitude": LAT, "longitude": LON,
+              "is_shippable": "true"}
     if prezzo_min:
         params["min_sale_price"] = int(prezzo_min)
     if prezzo_max:
@@ -50,8 +52,8 @@ def parse(data: dict) -> list[Annuncio]:
         paese = loc.get("country_code", "IT")
         sped = it.get("shipping") or {}
         spedibile = bool(sped.get("item_is_shippable") and sped.get("user_allows_shipping"))
-        if paese != "IT" and not spedibile:
-            continue  # solo ritiro in Spagna: inutile
+        if not spedibile:
+            continue  # non acquistabile su Wallapop (solo ritiro / contatto diretto)
         luogo = loc.get("city", "")
         if paese != "IT":
             luogo = f"{luogo} ({PAESI.get(paese, paese)})" if luogo else PAESI.get(paese, paese)
@@ -60,7 +62,7 @@ def parse(data: dict) -> list[Annuncio]:
             id=str(it.get("id", "")),
             titolo=it.get("title", "") or "",
             prezzo=float(prezzo),
-            spedizione=0.0 if spedibile else None,
+            spedizione=0.0,  # costo non nei risultati
             url=URL_ANNUNCIO.format(slug=it["web_slug"]),
             luogo=luogo,
             descrizione=it.get("description", "") or "",

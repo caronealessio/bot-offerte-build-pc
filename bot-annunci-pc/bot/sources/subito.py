@@ -1,4 +1,8 @@
-"""Subito.it: legge la pagina pubblica dei risultati (dati in __NEXT_DATA__)."""
+"""Subito.it: legge la pagina pubblica dei risultati (dati in __NEXT_DATA__).
+
+Solo annunci acquistabili su Subito (TuttoSubito, spedizione col pagamento protetto):
+filtro `shp=true` nella ricerca e controllo `/item_shippable` sui risultati. Niente "solo ritiro".
+"""
 from __future__ import annotations
 
 import json
@@ -8,7 +12,7 @@ from bs4 import BeautifulSoup
 
 from ..common import Annuncio, Http, euro
 
-URL = "https://www.subito.it/annunci-italia/vendita/{cat}/?q={q}&order=datedesc"
+URL = "https://www.subito.it/annunci-italia/vendita/{cat}/?q={q}&order=datedesc&shp=true"
 
 
 def _feature(item: dict, uri: str) -> str | None:
@@ -32,10 +36,9 @@ def parse(html: str) -> list[Annuncio]:
         prezzo = euro(_feature(it, "/price") or "")
         if not prezzo:
             continue
-        spedibile = _feature(it, "/item_shippable") == "1"
-        sped = None
-        if spedibile:
-            sped = euro(_feature(it, "/item_shipping_cost_tuttosubito") or "") or 0.0
+        if _feature(it, "/item_shippable") != "1":
+            continue  # non acquistabile su Subito (solo ritiro / contatto diretto)
+        sped = euro(_feature(it, "/item_shipping_cost_tuttosubito") or "") or 0.0
         urn = it.get("urn", "")
         ad_id = urn.rsplit(":", 1)[-1] if urn else it.get("urls", {}).get("default", "")
         geo = it.get("geo") or {}

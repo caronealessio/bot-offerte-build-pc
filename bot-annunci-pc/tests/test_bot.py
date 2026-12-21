@@ -134,10 +134,10 @@ def test_config():
 def test_parser_subito():
     ads = subito.parse(subito_html([sub_item(1, "SSD Samsung 990 Pro 2TB", 140),
                                     sub_item(2, "Crucial MX500 1TB", 40, sped=None)]))
-    assert len(ads) == 2 and ads[0].totale == 140.99 and ads[1].spedizione is None
+    assert len(ads) == 1 and ads[0].totale == 140.99   # solo ritiro: scartato
     assert ads[0].immagini == ["https://images.sbito.it/1?rule=fullscreen-1x-auto"]
     u = subito.url_ricerca("ssd 2tb", "informatica", 20, 150)
-    assert u.endswith("informatica/?q=ssd+2tb&order=datedesc&ps=20&pe=150")
+    assert u.endswith("informatica/?q=ssd+2tb&order=datedesc&shp=true&ps=20&pe=150")
 
 
 def test_parser_vinted():
@@ -176,13 +176,13 @@ def test_parser_idealo():
 def test_parser_wallapop():
     out = wallapop.parse(wp_json([
         wp_item(1, "SSD NVMe 2TB", 130),
-        wp_item(2, "SSD NVMe 2TB", 100, spedibile=False),                  # IT solo ritiro: tenuto
+        wp_item(2, "SSD NVMe 2TB", 100, spedibile=False),                  # IT solo ritiro: scartato
         wp_item(3, "SSD NVMe 2TB", 120, paese="ES", citta="Madrid"),       # ES spedibile: tenuto
         wp_item(4, "SSD NVMe 2TB", 90, paese="ES", spedibile=False),       # ES solo ritiro: scartato
         wp_item(5, "SSD NVMe 2TB", 90, riservato=True),                    # riservato: scartato
     ]))
-    assert [a.id for a in out] == ["w1", "w2", "w3"]
-    assert out[1].spedizione is None and out[2].luogo == "Madrid (Spagna)"
+    assert [a.id for a in out] == ["w1", "w3"]
+    assert out[1].luogo == "Madrid (Spagna)"
     assert out[0].immagini == ["https://cdn.wallapop.com/1.jpg"]
 
 

@@ -4,7 +4,8 @@
 
 Ogni 10 minuti, su GitHub Actions (non serve nessun PC acceso):
 
-1. legge gli annunci di **Subito, Vinted, Wallapop** ed **eBay** (se ci sono le chiavi) e, ogni ora, le offerte dei negozi su **Idealo**;
+1. legge gli annunci di **Subito, Vinted, Wallapop** ed **eBay** (se ci sono le chiavi) e, ogni ora, le offerte dei negozi su **Idealo**.
+   Su Subito, Vinted e Wallapop tiene **solo gli annunci acquistabili sulla piattaforma** (spedizione col pagamento protetto): gli annunci "solo ritiro" non arrivano mai;
 2. tiene solo gli SSD da 1 o 2 TB che costano al massimo il target, spedizione inclusa;
 3. li fa controllare all'**IA** (Claude Haiku), che guarda testo e foto. L'IA controlla:
    - il tipo: M.2 NVMe 2280 oppure SATA 2,5". Sono scartati M.2 SATA, 2230/2242, esterni, hard disk, box e adattatori;

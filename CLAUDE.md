@@ -43,6 +43,7 @@ In locale il `--dry-run` modifica `data/stato.json` (che in locale non serve pi�
 - Tipo "non_chiaro" (l'IA non capisce se NVMe o SATA): vale il target più basso della capienza (SATA), nota "chiedi al venditore".
 - Verifica IA salvata per annuncio (stato `verifiche`, senza prezzo): un ribasso ≥5% riavvisa ("📉 Ribassato") senza pagare di nuovo l'IA.
 - Etichette: 🎯 sotto target · 🔴 POSSIBILE TRUFFA sotto il 50% del target (si avvisa comunque). Sotto il 20% del target l'annuncio è ignorato.
+- **Solo annunci acquistabili sulla piattaforma** (21/12/2026): Subito solo TuttoSubito (`shp=true` + `/item_shippable`), Wallapop solo spedibili (`is_shippable=true` + `shipping`), Vinted lo è sempre. Niente "solo ritiro".
 - Idealo: negozi esclusi AliExpress, Temu, Wish, Joom (capienze false); letto ogni ora.
 - Formato avvisi: etichetta · prodotto · fonte, 📌 titolo, 👉 link, 💰 prezzo, 🤖 nota IA (marca/modello, salute, condizione), 🚚 venditore/spedizione.
 - Primo giro: massimo 3 avvisi per prodotto; poi 8. Riepilogo il lunedì (annunci letti, verifiche, avvisi della settimana). Avviso se una fonte fallisce 3 esecuzioni di fila.
