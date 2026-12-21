@@ -142,7 +142,7 @@ class Esecuzione:
         self.stato.conta("verifiche")
         pid, nota = ia.classifica(v, self.prodotti, self.regole.get("salute_minima", 90))
         self.stato.segna_verifica(a.chiave, pid, nota)
-        print(f"  IA {a.chiave}: {pid or 'scartato'} · {nota} · {v.motivo}")
+        print(f"  IA {a.chiave}: {pid or 'scartato'} · {nota} · {v.osservazioni}")
         return pid, nota
 
     def valuta(self, annunci: list[Annuncio]) -> dict[str, list[tuple]]:

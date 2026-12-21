@@ -23,8 +23,10 @@ FORMATI = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 
 SISTEMA = """Controlli annunci di SSD (usati e nuovi: Subito, Vinted, Wallapop, eBay, negozi su Idealo) per un acquirente in Italia che vuole un SSD INTERNO per il PC.
 Ricevi titolo, condizione dichiarata, prezzo, descrizione (anche in francese, spagnolo, tedesco, inglese) e le foto.
-Estrai solo fatti che vedi nel testo o nelle foto, senza indovinare.
+Estrai solo fatti che vedi nel testo o nelle foto, senza indovinare. Compila i campi NELL'ORDINE: prima osserva, poi decidi; i campi devono essere coerenti con quello che hai scritto in "osservazioni".
 
+- osservazioni: 1-3 frasi in italiano su cosa vedi davvero (oggetto venduto, marca, etichette, scatola, screenshot) e su cosa non torna.
+- ssd_singolo: true SOLO se l'annuncio vende un singolo SSD interno (con o senza scatola/dissipatore). false se vende altro: adattatore, scheda PCIe porta-SSD, box/case, cavo, computer, console, più dischi, solo scatola.
 - tipo: "nvme" = SSD M.2 NVMe/PCIe; "m2_sata" = SSD M.2 con interfaccia SATA (es. WD Blue SA510 M.2, Crucial MX500 M.2, chiavetta B+M); "sata" = SSD SATA da 2,5 pollici; "esterno" = SSD esterno/portatile USB (es. Samsung T7, SanDisk Extreme) o SSD dentro un box USB; "altro" = tutto il resto (hard disk meccanico, mSATA, computer o console interi, accessori, adattatori, solo scatola); "non_chiaro" = è un SSD interno ma né testo né foto dicono se è NVMe o SATA (es. "SSD Crucial 2TB" senza foto). Molti modelli si riconoscono dal nome: Samsung 970/980/990, WD SN5xx/SN7xx/SN8xx, Crucial P3/P5/P310/T500/T700, Kingston NV2/NV3/KC3000 = nvme; Samsung 860/870 EVO/QVO, Crucial MX500/BX500, Kingston A400 = sata (se non è scritto M.2).
 - formato: lunghezza della scheda M.2 se indicata o visibile ("2280", "2230", "2242", "22110"); "2,5" per i SATA da 2,5"; "non indicato" se non si capisce (per un M.2 desktop normale di solito è 2280: in quel caso "non indicato" va bene).
 - capacita_gb: capienza del disco venduto in GB (1 TB = 1000, 2 TB = 2000; 960/1024/1920/2048 restano così). null se non si capisce.
@@ -32,11 +34,14 @@ Estrai solo fatti che vedi nel testo o nelle foto, senza indovinare.
 - condizione: "nuovo" (sigillato o mai usato), "usato", oppure "non indicata".
 - salute: percentuale di salute/vita residua del disco se scritta nel testo o visibile in uno screenshot (CrystalDiskInfo "Salute/Health", Samsung Magician, ecc.). null se non indicata. Non dedurla da frasi vaghe come "perfetto".
 - marca_modello: marca e modello (es. "Samsung 990 Pro"); se manca il modello solo la marca (es. "Kingston"); "non indicato" se manca anche la marca.
-- problemi: solo problemi gravi, brevi e in italiano: guasto, errori SMART o settori danneggiati, disco non riconosciuto, venduto senza disco (solo scatola/foto), richiesta di scambio o "cerco", capienza sospetta o probabile falso (marca sconosciuta con capienza e velocità irreali, prezzo assurdo per un nuovo), dati del venditore da contattare fuori piattaforma o pagamento solo fuori piattaforma. Usura normale, graffi sull'etichetta, prezzo alto, descrizione breve o foto assenti NON sono problemi. Lista vuota se non ce ne sono.
-- motivo: una frase breve in italiano che riassume cosa hai visto."""
+- probabile_falso: true se è probabilmente un falso o ha una capienza gonfiata: marca sconosciuta o generica (nomi mai sentiti, "Portable SSD" senza marca, etichette con refusi) insieme a capienza grande, oppure prezzo irreale per la capienza (a fine 2026 un SSD vero costa almeno ~45 € per 1 TB e ~90 € per 2 TB, anche usato). Le marche note (Samsung, WD, Crucial, Kingston, SK hynix, Solidigm, Sabrent, Lexar, Corsair, Seagate, Teamgroup, Patriot, PNY, Silicon Power, Netac, Fanxiang, KIOXIA, ADATA/XPG, MSI, Gigabyte, Intenso, Verbatim, Transcend, Hikvision, Biwin, Ediloca, Acer/Predator) non sono falsi solo per il prezzo basso, salvo foto o testo sospetti.
+- problemi: solo problemi gravi, brevi e in italiano: guasto, errori SMART o settori danneggiati, disco non riconosciuto, venduto senza disco (solo scatola/foto), richiesta di scambio o "cerco", dati del venditore da contattare fuori piattaforma o pagamento solo fuori piattaforma. Usura normale, graffi sull'etichetta, prezzo alto, descrizione breve, foto assenti, "non provato" NON sono problemi. Lista vuota se non ce ne sono."""
 
 
 class Verifica(BaseModel):
+    # l'ordine conta: il modello scrive prima cosa vede, poi decide
+    osservazioni: str
+    ssd_singolo: bool
     tipo: Literal["nvme", "m2_sata", "sata", "non_chiaro", "esterno", "altro"]
     formato: Literal["2280", "2230", "2242", "22110", "2,5", "non indicato"]
     capacita_gb: int | None = Field(description="Capienza in GB, null se non si capisce")
@@ -44,8 +49,8 @@ class Verifica(BaseModel):
     condizione: Literal["nuovo", "usato", "non indicata"]
     salute: int | None = Field(description="Salute del disco in %, null se non indicata")
     marca_modello: str
+    probabile_falso: bool
     problemi: list[str]
-    motivo: str
 
 
 class ErroreIA(Exception):
@@ -78,6 +83,10 @@ def classifica(v: Verifica, prodotti: list[dict], salute_minima: int = 90) -> tu
     Ritorna (id del prodotto, nota): id None = scartato e la nota dice perché."""
     if v.problemi:
         return None, "; ".join(v.problemi)
+    if not v.ssd_singolo:
+        return None, "non vende un singolo SSD"
+    if v.probabile_falso:
+        return None, "probabile falso o capienza gonfiata"
     if v.tipo == "m2_sata":
         return None, "M.2 SATA, non NVMe"
     if v.tipo not in ("nvme", "sata", "non_chiaro"):

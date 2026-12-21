@@ -107,8 +107,8 @@ def ann(titolo, prezzo, fonte="Subito", sped=0.0, i="1", descrizione=""):
 
 
 def verifica(**kw):
-    base = dict(tipo="nvme", formato="2280", capacita_gb=2000, piu_dischi=False, condizione="usato",
-                salute=None, marca_modello="Samsung 990 Pro", problemi=[], motivo="ok")
+    base = dict(osservazioni="ok", ssd_singolo=True, tipo="nvme", formato="2280", capacita_gb=2000, piu_dischi=False,
+                condizione="usato", salute=None, marca_modello="Samsung 990 Pro", probabile_falso=False, problemi=[])
     base.update(kw)
     return ia.Verifica(**base)
 
@@ -266,7 +266,9 @@ def test_ia_classifica():
     assert ia.classifica(verifica(piu_dischi=True), prod)[0] is None
     assert ia.classifica(verifica(capacita_gb=512), prod)[0] is None
     assert ia.classifica(verifica(capacita_gb=None), prod)[0] is None
-    assert ia.classifica(verifica(problemi=["probabile falso"]), prod) == (None, "probabile falso")
+    assert ia.classifica(verifica(problemi=["guasto"]), prod) == (None, "guasto")
+    assert ia.classifica(verifica(ssd_singolo=False), prod) == (None, "non vende un singolo SSD")
+    assert ia.classifica(verifica(probabile_falso=True), prod)[0] is None
     # tipo non chiaro: vale il target più basso della capienza (SATA)
     assert ia.classifica(verifica(tipo="non_chiaro", marca_modello="Crucial"), prod) == (
         "sata_2tb", "Crucial · tipo non indicato (NVMe o SATA?): chiedi al venditore · usato")

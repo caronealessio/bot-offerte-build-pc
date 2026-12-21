@@ -39,6 +39,7 @@ In locale il `--dry-run` modifica `data/stato.json` (che in locale non serve pi�
 - **Solo M.2 NVMe 2280** (scartati M.2 SATA e 2230/2242/22110) e **SATA 2,5"**. Niente esterni, mSATA, HDD, lotti/più capienze.
 - **Salute**: se indicata (testo o screenshot CrystalDiskInfo) e sotto **90%** → scartato; se non indicata passa.
 - **IA sempre**: senza chiave o con API in errore nessun avviso; l'annuncio non viene segnato come visto e si riprova al giro dopo (max 40 verifiche/giro; dopo 2 errori di fila l'IA si salta per il giro). Fonte "IA (Claude)" nella salute fonti: dopo 3 giri falliti arriva ⚠️.
+- Campi della `Verifica` in ordine voluto: prima `osservazioni`, poi `ssd_singolo`, tipo… `probabile_falso`, `problemi`. Con i campi decisionali in testa Haiku (effort low) era incoerente (accettava un adattatore Dell descritto come "non è un SSD", e un "Acos 2TB" a 36 €).
 - Tipo "non_chiaro" (l'IA non capisce se NVMe o SATA): vale il target più basso della capienza (SATA), nota "chiedi al venditore".
 - Verifica IA salvata per annuncio (stato `verifiche`, senza prezzo): un ribasso ≥5% riavvisa ("📉 Ribassato") senza pagare di nuovo l'IA.
 - Etichette: 🎯 sotto target · 🔴 POSSIBILE TRUFFA sotto il 50% del target (si avvisa comunque). Sotto il 20% del target l'annuncio è ignorato.
