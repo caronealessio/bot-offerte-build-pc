@@ -6,7 +6,7 @@ name: Bot annunci SSD
 # viaggia nella cache di Actions (ogni giro ripristina l'ultima copia e ne salva una nuova).
 on:
   schedule:
-    - cron: "4-59/10 * * * *"   # ogni 10 minuti (evitando il minuto :00, il più congestionato)
+    - cron: "4,14,24,34,44,54 * * * *"   # ogni 10 minuti (evitando il minuto :00, il più congestionato)
   workflow_dispatch:
     inputs:
       modalita:
