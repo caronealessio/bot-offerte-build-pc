@@ -1,1 +1,1 @@
-Qui il bot salva automaticamente lo storico prezzi (stato.json). Non modificare.
+Qui il bot salva lo stato (stato.json: annunci visti, verifiche IA). Su GitHub Actions il file sta nella cache di Actions, non nel repository.

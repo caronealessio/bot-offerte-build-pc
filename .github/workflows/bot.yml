@@ -1,17 +1,24 @@
-name: Bot annunci PC
+name: Bot annunci SSD
 
-# Esecuzione automatica spostata sul PC di casa (Trovaprezzi blocca gli IP di GitHub).
-# Qui resta solo l'avvio manuale.
+# Gira su GitHub ogni 10 minuti (dal 21/12/2026): non serve più il PC di casa acceso.
+# GitHub può ritardare le esecuzioni programmate di qualche minuto nelle ore di punta.
+# Lo stato (annunci visti, verifiche IA) NON va nel repository, che è pubblico:
+# viaggia nella cache di Actions (ogni giro ripristina l'ultima copia e ne salva una nuova).
 on:
+  schedule:
+    - cron: "4-59/10 * * * *"   # ogni 10 minuti (evitando il minuto :00, il più congestionato)
   workflow_dispatch:
     inputs:
       modalita:
-        description: "normale oppure test-telegram"
+        description: "normale, prova (messaggi solo nel log, stato non salvato) oppure test-telegram"
         required: false
         default: "normale"
+        type: choice
+        options: [normale, prova, test-telegram]
 
 permissions:
-  contents: write
+  contents: read
+  actions: write   # salvare/pulire la cache dello stato e tenere attivo il workflow
 
 concurrency:
   group: bot-annunci
@@ -24,6 +31,8 @@ jobs:
     defaults:
       run:
         working-directory: bot-annunci-pc
+    env:
+      MODALITA: ${{ github.event.inputs.modalita || 'normale' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -35,26 +44,58 @@ jobs:
 
       - run: pip install -r requirements.txt
 
+      - name: Ripristina lo stato
+        uses: actions/cache/restore@v4
+        with:
+          path: bot-annunci-pc/data/stato.json
+          key: stato-${{ github.run_id }}
+          restore-keys: stato-
+
       - name: Esegui il bot
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           EBAY_CLIENT_ID: ${{ secrets.EBAY_CLIENT_ID }}
           EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
+          PYTHONIOENCODING: utf-8
         run: |
-          if [ "${{ github.event.inputs.modalita }}" = "test-telegram" ]; then
-            python -m bot.main --test-telegram
-          else
-            python -m bot.main
-          fi
+          case "$MODALITA" in
+            test-telegram) python -m bot.main --test-telegram ;;
+            prova)         python -m bot.main --dry-run ;;
+            *)
+              # senza token il bot segnerebbe gli annunci come "visti" senza inviarli: meglio fermarsi
+              if [ -z "$TELEGRAM_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+                echo "::error::Mancano i secret TELEGRAM_TOKEN / TELEGRAM_CHAT_ID"; exit 1
+              fi
+              python -m bot.main ;;
+          esac
 
-      - name: Salva lo storico prezzi
+      - name: Salva lo stato
+        if: always() && env.MODALITA == 'normale' && hashFiles('bot-annunci-pc/data/stato.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: bot-annunci-pc/data/stato.json
+          key: stato-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Pulisci le copie vecchie dello stato
+        if: always() && env.MODALITA == 'normale'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          git config user.name "bot-annunci"
-          git config user.email "bot-annunci@users.noreply.github.com"
-          git add data/stato.json || true
-          if ! git diff --cached --quiet; then
-            git commit -m "Aggiorna storico prezzi" -q
-            git pull --rebase -q || true
-            git push -q
+          # tiene le 5 copie più recenti
+          gh cache list -R "$GITHUB_REPOSITORY" --key stato- --sort created_at --order desc --limit 100 \
+            --json id --jq '.[5:][].id' | xargs -r -n1 gh cache delete -R "$GITHUB_REPOSITORY"
+
+      - name: Tieni attivo il workflow
+        # GitHub disattiva le esecuzioni programmate dei repository pubblici dopo 60 giorni senza
+        # attività: riattivarlo una volta al giorno (alle 04:xx UTC) azzera il conteggio
+        if: github.event_name == 'schedule'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(date -u +%H)" = "04" ] && [ "$(date -u +%M)" -lt 10 ]; then
+            gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/bot.yml/enable" && echo "Workflow riattivato"
           fi

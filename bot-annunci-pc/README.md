@@ -1,10 +1,10 @@
-# Bot annunci PC
+# Bot annunci SSD
 
-Cerca componenti PC usati (Subito, eBay) e nuovi (Trovaprezzi) e invia avvisi su Telegram con un'etichetta anti-truffa.
-Gira gratis su GitHub Actions.
+Cerca SSD **M.2 NVMe 2280** e **SATA 2,5"** da 1 e 2 TB, nuovi (Idealo) e usati (Subito, Vinted, Wallapop, eBay),
+sotto un prezzo target. Ogni annuncio sotto target viene **verificato dall'IA** (Claude: testo e foto) prima
+dell'avviso su Telegram. Gira gratis su GitHub Actions ogni 10 minuti.
 
-Per installarlo segui **[GUIDA.md](GUIDA.md)**.
+Come si usa e si modifica: **[GUIDA.md](GUIDA.md)**.
 
-- Configurazione: `config.yaml`
-- Storico prezzi: `data/stato.json` (aggiornato automaticamente)
+- Target e ricerche: `config.yaml`
 - Test offline: `python tests/test_bot.py`

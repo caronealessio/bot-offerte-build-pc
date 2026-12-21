@@ -12,40 +12,9 @@ USER_AGENT = (
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 
-# Esclusioni automatiche per tipo di componente (PC completi, notebook...)
-ESCLUSIONI_TIPO = {
-    "gpu": [
-        # PC completi e notebook
-        r"\bpc\b", r"computer", r"workstation", r"desktop", r"\bryzen\b", r"\bi[3579][ -]?\d",
-        r"intel core", r"\bultra [3579]\b", r"\b\d+\s?tb\b", r"\bssd\b", r"\bnvme\b",
-        r"\b(32|64)\s?gb\b", r"notebook", r"portatil", r"laptop",
-        # accessori che citano il modello della scheda
-        r"\bwaterblock\b", r"\bdissipatore\b", r"riser", r"\bcavo\b", r"\bcable\b",
-        r"adattatore", r"\bstaffa\b", r"anti-?sag", r"backplate",
-        r"\bbridge\b", r"\bsli\b", r"holder", r"supporto gpu", r"suporte", r"soporte",
-        r"alimenta(tore|tion|ción)", r"\bpsu\b",
-        # scatole vuote e lotti (Vinted è internazionale: IT/FR/DE/ES/PT/EN)
-        r"^\W*(bo[iî]te|caja|caixa|karton|box|scatola|ovp)\b", r"nur karton", r"karton\s*&",
-        r"vac[ií]a", r"vazia", r"\bseule?\b", r"empty box", r"\bvuota\b", r"\blot de\b", r"pi[eè]ces",
-    ],
-    "ram": [],
-    "cpu": [],
-    "telefono": [
-        # accessori e ricambi che citano il modello
-        r"cover", r"custodi", r"pellicol", r"vetro temperato", r"\bper iphone", r"\bfor iphone",
-        r"compatibil", r"caricator", r"\bcavo\b", r"magsafe", r"\bcase\b", r"ricambi", r"scocca",
-        r"\bcoques?\b", r"h[uü]lle\b", r"hoesje", r"\bfundas?\b", r"verre", r"protect", r"protezion",
-        # bloccati, ricondizionati di grado basso, finti
-        r"icloud", r"(?<!s)bloccat", r"grado\s?[bc]\b", r"\bdemo\b", r"replica", r"\bcopia\b",
-        # scatole vuote
-        r"^\W*(bo[iî]te|caja|caixa|karton|box|scatola|ovp)\b", r"empty box", r"\bvuota\b",
-    ],
-}
-
-
 @dataclass
 class Annuncio:
-    """Annuncio di un usato (Subito, eBay, Vinted...)."""
+    """Annuncio (Subito, Vinted, Wallapop, eBay) o offerta di un negozio (Idealo)."""
     fonte: str
     id: str
     titolo: str
@@ -62,8 +31,7 @@ class Annuncio:
     condizione_id: str = ""        # codice condizione eBay (1000 nuovo, 2010 ricondizionato eccellente...)
     foto: int | None = None       # numero di foto (Vinted, dalla pagina dell'annuncio)
     spedizione_min: float | None = None  # Vinted: spedizione più economica, NON inclusa in totale
-    immagini: list[str] = field(default_factory=list)  # URL delle foto (lette dall'IA per i telefoni)
-    batteria_ok: str = ""          # esito della verifica batteria, mostrato nell'avviso ("100%, dalle foto")
+    immagini: list[str] = field(default_factory=list)  # URL delle foto (lette dall'IA)
 
     @property
     def chiave(self) -> str:
@@ -72,19 +40,6 @@ class Annuncio:
     @property
     def totale(self) -> float:
         return round(self.prezzo + (self.spedizione or 0), 2)
-
-
-@dataclass
-class Offerta:
-    """Offerta di un negozio (prodotto nuovo)."""
-    negozio: str
-    titolo: str
-    totale: float
-    url: str
-    stelle: float | None = None
-    recensioni: int | None = None
-    disponibile: bool = True
-    extra: dict = field(default_factory=dict)
 
 
 def euro(testo: str) -> float | None:

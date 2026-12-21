@@ -1,9 +1,9 @@
 """Idealo.it: pagina pubblica di ricerca (risultati in JSON base64 dentro la pagina).
 
-Serve per due cose:
-- offerte dei negozi (seconda fonte del prezzo NUOVO, oltre a Trovaprezzi);
-- offerte AliExpress elencate da Idealo (AliExpress da solo carica i prodotti con
-  un'API interna firmata, che non usiamo).
+È la fonte del NUOVO: ogni risultato (prodotto con il prezzo più basso tra i negozi, oppure
+offerta singola di un negozio) diventa un Annuncio con fonte "Idealo". Le "characteristics"
+di Idealo (es. "SSD interno", "2.000 GB", "Protocollo NVMe", "M.2") finiscono nella descrizione,
+così l'IA le legge. I negozi esclusi (AliExpress, Temu...: capienze false) si scartano qui.
 """
 from __future__ import annotations
 
@@ -12,10 +12,9 @@ import json
 import re
 from urllib.parse import quote
 
-from ..common import Annuncio, Http, Offerta, euro
+from ..common import Annuncio, Http, euro
 
 URL = "https://www.idealo.it/risultati.html?q={q}"
-MARKETPLACE = ("marketplace", "(mkp)")
 
 
 def parse(html: str) -> list[dict]:
@@ -37,52 +36,36 @@ def _negozio(it: dict) -> str:
     return ((it.get("shopInfo") or {}).get("shopName") or "").strip()
 
 
-def offerte(items: list[dict]) -> list[Offerta]:
-    """Prodotti (non annunci sciolti) con il prezzo più basso tra i negozi, spedizione inclusa."""
+def annunci(items: list[dict], negozi_esclusi: list[str] = ()) -> list[Annuncio]:
     out = []
+    escl = [n.lower() for n in negozi_esclusi]
     for it in items:
         oi = it.get("offerInfo") or {}
-        if it.get("type") != "PRODUCT" or oi.get("usedOnly"):
-            continue
-        # su Idealo non ci sono stelle/recensioni: i venditori dei marketplace non sono verificabili
-        if any(x in _negozio(it).lower() for x in MARKETPLACE):
+        negozio = _negozio(it)
+        if oi.get("usedOnly") or any(n in negozio.lower() for n in escl):
             continue
         prezzo, sped = _prezzo(it)
         if not prezzo:
             continue
-        out.append(Offerta(
-            negozio=_negozio(it) or "Idealo",
-            titolo=it.get("title") or "",
-            totale=round(prezzo + sped, 2),
-            url=it.get("href") or oi.get("leadoutHref") or "",
-            extra={"fonte": "Idealo", "offerte": oi.get("offerCount")},
-        ))
-    return out
-
-
-def aliexpress(items: list[dict]) -> list[Annuncio]:
-    """Offerte AliExpress trovate su Idealo, trattate come annunci (venditori da verificare)."""
-    out = []
-    for it in items:
-        if "aliexpress" not in _negozio(it).lower():
-            continue
-        prezzo, sped = _prezzo(it)
-        if not prezzo:
-            continue
-        oi = it.get("offerInfo") or {}
+        href = it.get("href") or ""
+        url = href if href.startswith("http") else oi.get("leadoutHref") or ""
+        offerte = oi.get("offerCount")
         out.append(Annuncio(
-            fonte="AliExpress",
-            id=str(it.get("offerId") or it.get("id") or ""),
+            fonte="Idealo",
+            id=str(it.get("id") or it.get("offerId") or ""),
             titolo=it.get("title") or "",
             prezzo=prezzo,
             spedizione=sped,
-            url=oi.get("leadoutHref") or it.get("href") or "",
+            url=url,
+            descrizione="Caratteristiche: " + ", ".join(it.get("characteristics") or []),
+            venditore=negozio + (f" (più economico tra {offerte} offerte)" if offerte and offerte > 1 else ""),
             negozio=True,
-            condizione="Nuovo (via Idealo)",
+            condizione="Nuovo",
+            immagini=[it["imageUrl"]] if it.get("imageUrl") else [],
         ))
     return out
 
 
-def cerca(http: Http, query: str) -> list[dict]:
+def cerca(http: Http, query: str, negozi_esclusi: list[str] = ()) -> list[Annuncio]:
     r = http.get(URL.format(q=quote(query)))
-    return parse(r.text)
+    return annunci(parse(r.text), negozi_esclusi)

@@ -64,6 +64,18 @@ def parse(html: str) -> list[Annuncio]:
     return out
 
 
-def cerca(http: Http, query: str, categoria: str = "informatica") -> list[Annuncio]:
-    r = http.get(URL.format(cat=categoria, q=quote_plus(query)))
+def url_ricerca(query: str, categoria: str = "informatica", prezzo_min: float | None = None,
+                prezzo_max: float | None = None) -> str:
+    """ps/pe: fascia di prezzo (senza, i 30 risultati sono quasi tutti PC completi)."""
+    url = URL.format(cat=categoria, q=quote_plus(query))
+    if prezzo_min:
+        url += f"&ps={int(prezzo_min)}"
+    if prezzo_max:
+        url += f"&pe={int(prezzo_max)}"
+    return url
+
+
+def cerca(http: Http, query: str, categoria: str = "informatica", prezzo_min: float | None = None,
+          prezzo_max: float | None = None) -> list[Annuncio]:
+    r = http.get(url_ricerca(query, categoria, prezzo_min, prezzo_max))
     return parse(r.text)

@@ -1,11 +1,9 @@
-"""Verifica degli annunci di iPhone con Claude: legge titolo, descrizione e foto.
+"""Verifica degli annunci di SSD con Claude: legge titolo, descrizione e foto.
 
-Il modello estrae i fatti (modello, salute della batteria, batteria sostituita, difetti gravi);
-la decisione la prende `decidi()`, con le regole decise con Alessio (07/12/2026):
-batteria al 100% (dal testo, dalle foto o perché il telefono è nuovo sigillato), batteria
-mai sostituita, modello giusto, nessun difetto grave. Senza batteria indicata: scartato.
-
-Chiave: ANTHROPIC_API_KEY nel file .env. Se manca, il bot usa solo le regole sul testo.
+Il modello estrae i fatti (tipo, formato, capienza, salute, difetti); la decisione la prende
+`classifica()` con le regole decise con Alessio (21/12/2026): solo M.2 NVMe 2280 o SATA 2,5",
+1 o 2 TB, un solo disco, nessun difetto o segnale di falso, salute indicata >= 90%.
+L'IA si usa SEMPRE prima di avvisare: senza chiave (ANTHROPIC_API_KEY) non parte nessun avviso.
 """
 from __future__ import annotations
 
@@ -19,27 +17,33 @@ from pydantic import BaseModel, Field
 from .common import Annuncio, fmt_euro
 
 MODELLO = "claude-haiku-5-5"   # scelto da Alessio: veloce ed economico
-MAX_FOTO = 8
+MAX_FOTO = 6
 MAX_BYTE_FOTO = 4_500_000      # il limite dell'API è 5 MB per immagine
 FORMATI = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 
-SISTEMA = """Controlli annunci di iPhone usati e nuovi (Subito, Vinted, Wallapop, eBay) per un acquirente in Italia.
-Ricevi il modello cercato, titolo, condizione dichiarata, prezzo, descrizione (anche in francese, spagnolo, tedesco, inglese) e le foto dell'annuncio.
+SISTEMA = """Controlli annunci di SSD (usati e nuovi: Subito, Vinted, Wallapop, eBay, negozi su Idealo) per un acquirente in Italia che vuole un SSD INTERNO per il PC.
+Ricevi titolo, condizione dichiarata, prezzo, descrizione (anche in francese, spagnolo, tedesco, inglese) e le foto.
 Estrai solo fatti che vedi nel testo o nelle foto, senza indovinare.
 
-- modello_letto: il modello indicato dal testo e dalle foto (es. "iPhone 15 Pro"). modello_diverso: true SOLO se il testo o le foto mostrano chiaramente un modello diverso da quello cercato (es. la descrizione parla di un 14, o le foto mostrano tre fotocamere su un annuncio di un 15 base). Se non si può distinguere a vista (es. 15 e 15 Plus, colori, nessuna foto utile) è false: il titolo dell'annuncio fa fede.
-- batteria: la percentuale di "Capacità massima" / salute della batteria, se scritta nel testo o visibile in uno screenshot di Impostazioni > Batteria. Se il telefono è nuovo e sigillato (scatola con pellicola, mai attivato) e nulla lo smentisce, la batteria è 100 con batteria_da = "sigillato". Se non c'è nessuna indicazione: null e batteria_da = "nessuna". Non dedurre la percentuale da frasi vaghe come "batteria ottima".
-- batteria_sostituita: true se il testo o le foto dicono che la batteria è stata cambiata o non è originale (es. "batteria sostituita", "batteria nuova" su un usato, messaggio iOS "Pezzo sconosciuto" o "Ricambio" nella sezione Batteria). false se non risulta.
-- problemi: solo difetti gravi, in italiano e brevi: schermo o vetro rotto/incrinato, iCloud o blocco operatore, Face ID non funzionante, schermo o altri pezzi non originali, venduto senza telefono (solo scatola, solo foto), richiesta di scambio o "cerco", ricambi, non è un iPhone, segnali chiari di truffa (es. pagamento solo fuori piattaforma). Graffi leggeri e segni d'uso NON sono problemi. Lista vuota se non ce ne sono.
+- tipo: "nvme" = SSD M.2 NVMe/PCIe; "m2_sata" = SSD M.2 con interfaccia SATA (es. WD Blue SA510 M.2, Crucial MX500 M.2, chiavetta B+M); "sata" = SSD SATA da 2,5 pollici; "esterno" = SSD esterno/portatile USB (es. Samsung T7, SanDisk Extreme) o SSD dentro un box USB; "altro" = tutto il resto (hard disk meccanico, mSATA, computer o console interi, accessori, adattatori, solo scatola); "non_chiaro" = è un SSD interno ma né testo né foto dicono se è NVMe o SATA (es. "SSD Crucial 2TB" senza foto). Molti modelli si riconoscono dal nome: Samsung 970/980/990, WD SN5xx/SN7xx/SN8xx, Crucial P3/P5/P310/T500/T700, Kingston NV2/NV3/KC3000 = nvme; Samsung 860/870 EVO/QVO, Crucial MX500/BX500, Kingston A400 = sata (se non è scritto M.2).
+- formato: lunghezza della scheda M.2 se indicata o visibile ("2280", "2230", "2242", "22110"); "2,5" per i SATA da 2,5"; "non indicato" se non si capisce (per un M.2 desktop normale di solito è 2280: in quel caso "non indicato" va bene).
+- capacita_gb: capienza del disco venduto in GB (1 TB = 1000, 2 TB = 2000; 960/1024/1920/2048 restano così). null se non si capisce.
+- piu_dischi: true se l'annuncio vende più dischi insieme a un prezzo unico o lascia scegliere tra capienze/modelli diversi (es. "disponibili 512GB, 1TB, 2TB").
+- condizione: "nuovo" (sigillato o mai usato), "usato", oppure "non indicata".
+- salute: percentuale di salute/vita residua del disco se scritta nel testo o visibile in uno screenshot (CrystalDiskInfo "Salute/Health", Samsung Magician, ecc.). null se non indicata. Non dedurla da frasi vaghe come "perfetto".
+- marca_modello: marca e modello (es. "Samsung 990 Pro"); se manca il modello solo la marca (es. "Kingston"); "non indicato" se manca anche la marca.
+- problemi: solo problemi gravi, brevi e in italiano: guasto, errori SMART o settori danneggiati, disco non riconosciuto, venduto senza disco (solo scatola/foto), richiesta di scambio o "cerco", capienza sospetta o probabile falso (marca sconosciuta con capienza e velocità irreali, prezzo assurdo per un nuovo), dati del venditore da contattare fuori piattaforma o pagamento solo fuori piattaforma. Usura normale, graffi sull'etichetta, prezzo alto, descrizione breve o foto assenti NON sono problemi. Lista vuota se non ce ne sono.
 - motivo: una frase breve in italiano che riassume cosa hai visto."""
 
 
 class Verifica(BaseModel):
-    modello_letto: str = Field(description="Modello di iPhone indicato dall'annuncio")
-    modello_diverso: bool = Field(description="True solo se è chiaramente un altro modello")
-    batteria: int | None = Field(description="Salute batteria in %, null se non indicata")
-    batteria_da: Literal["testo", "foto", "sigillato", "nessuna"]
-    batteria_sostituita: bool
+    tipo: Literal["nvme", "m2_sata", "sata", "non_chiaro", "esterno", "altro"]
+    formato: Literal["2280", "2230", "2242", "22110", "2,5", "non indicato"]
+    capacita_gb: int | None = Field(description="Capienza in GB, null se non si capisce")
+    piu_dischi: bool
+    condizione: Literal["nuovo", "usato", "non indicata"]
+    salute: int | None = Field(description="Salute del disco in %, null se non indicata")
+    marca_modello: str
     problemi: list[str]
     motivo: str
 
@@ -58,20 +62,51 @@ def configurata() -> bool:
     return True
 
 
-def decidi(v: Verifica) -> tuple[bool, str]:
-    """Regole finali. Ritorna (avvisa, nota): la nota è la batteria se si avvisa, il motivo se no."""
-    if v.modello_diverso:
-        return False, f"modello diverso ({v.modello_letto})"
+def terabyte(gb: int | None) -> int | None:
+    """1 TB: 900-1100 GB (960, 1000, 1024) · 2 TB: 1800-2100 GB (1920, 2000, 2048)."""
+    if gb is None:
+        return None
+    if 900 <= gb <= 1100:
+        return 1
+    if 1800 <= gb <= 2100:
+        return 2
+    return None
+
+
+def classifica(v: Verifica, prodotti: list[dict], salute_minima: int = 90) -> tuple[str | None, str]:
+    """Regole finali, indipendenti dal prezzo (il target lo controlla main).
+    Ritorna (id del prodotto, nota): id None = scartato e la nota dice perché."""
     if v.problemi:
-        return False, "; ".join(v.problemi)
-    if v.batteria_sostituita:
-        return False, "batteria sostituita"
-    if v.batteria is None:
-        return False, "batteria non indicata"
-    if v.batteria < 100:
-        return False, f"batteria al {v.batteria}%"
-    fonte = {"testo": "dal testo", "foto": "dalle foto", "sigillato": "sigillato"}.get(v.batteria_da, "")
-    return True, f"100%, {fonte}, originale" if fonte else "100%, originale"
+        return None, "; ".join(v.problemi)
+    if v.tipo == "m2_sata":
+        return None, "M.2 SATA, non NVMe"
+    if v.tipo not in ("nvme", "sata", "non_chiaro"):
+        return None, f"non è un SSD interno ({v.tipo})"
+    if v.tipo == "nvme" and v.formato in ("2230", "2242", "22110"):
+        return None, f"formato {v.formato}, non 2280"
+    if v.piu_dischi:
+        return None, "più dischi o capienze nello stesso annuncio"
+    tb = terabyte(v.capacita_gb)
+    if tb is None:
+        return None, f"capienza {v.capacita_gb or 'non indicata'} GB"
+    if v.salute is not None and v.salute < salute_minima:
+        return None, f"salute al {v.salute}%"
+    if v.tipo == "non_chiaro":
+        # NVMe o SATA? Vale il target più basso tra i due: a quel prezzo è un affare in ogni caso
+        stessi = [p for p in prodotti if p["tb"] == tb]
+        p = min(stessi, key=lambda p: p["target"]) if stessi else None
+    else:
+        p = next((p for p in prodotti if p["tipo"] == v.tipo and p["tb"] == tb), None)
+    if p is None:
+        return None, f"{v.tipo} {tb}TB non cercato"
+    nota = v.marca_modello if v.marca_modello and v.marca_modello != "non indicato" else ""
+    if v.tipo == "non_chiaro":
+        nota += f"{' · ' if nota else ''}tipo non indicato (NVMe o SATA?): chiedi al venditore"
+    if v.salute is not None:
+        nota += f"{' · ' if nota else ''}salute {v.salute}%"
+    if v.condizione != "non indicata":
+        nota += f"{' · ' if nota else ''}{v.condizione}"
+    return p["id"], nota or "verificato"
 
 
 def _scarica(url: str) -> dict | None:
@@ -90,7 +125,7 @@ def _scarica(url: str) -> dict | None:
 
 def foto(urls: list[str]) -> list[dict]:
     with ThreadPoolExecutor(max_workers=4) as ex:
-        return [b for b in ex.map(_scarica, urls[:MAX_FOTO]) if b]
+        return [b for b in ex.map(_scarica, urls) if b]
 
 
 class Verificatore:
@@ -102,13 +137,12 @@ class Verificatore:
         self.max_foto = max_foto
         self.chiamate = 0
 
-    def verifica(self, a: Annuncio, nome_modello: str) -> Verifica:
+    def verifica(self, a: Annuncio, costo: float) -> Verifica:
         immagini = foto(a.immagini[: self.max_foto])
-        testo = (f"Modello cercato: {nome_modello}\n"
-                 f"Fonte: {a.fonte}\n"
+        testo = (f"Fonte: {a.fonte}{' (negozio)' if a.negozio else ''}\n"
                  f"Titolo: {a.titolo}\n"
                  f"Condizione dichiarata: {a.condizione or 'non indicata'}\n"
-                 f"Prezzo: {fmt_euro(a.totale)}\n"
+                 f"Prezzo: {fmt_euro(costo)}\n"
                  f"Foto allegate: {len(immagini)}\n"
                  f"Descrizione:\n{a.descrizione or '(nessuna descrizione)'}")
         self.chiamate += 1

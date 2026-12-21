@@ -1,4 +1,4 @@
-# Esegue il bot una volta e salva il log in logs\ (usato dall'Utilità di pianificazione).
+# Esegue il bot una volta sul PC e salva il log in logs\ (solo per prove: dal 21/12/2026 il bot gira su GitHub Actions).
 # Uso manuale:  powershell -ExecutionPolicy Bypass -File esegui-bot.ps1 [--dry-run]
 $ErrorActionPreference = 'Continue'
 $root = $PSScriptRoot

@@ -1,61 +1,81 @@
 # =====================================================================
-#  CONFIGURAZIONE DEL BOT ANNUNCI PC
+#  CONFIGURAZIONE DEL BOT ANNUNCI SSD
 #  Puoi modificare questo file direttamente dal sito di GitHub
-#  (apri il file -> icona matita -> "Commit changes").
+#  (apri il file -> icona matita -> "Commit changes"): vale dal giro successivo.
 # =====================================================================
 
-# --- Regole di prezzo (percentuali sul riferimento del NUOVO) ---------
+# --- Prodotti cercati, con il prezzo massimo (spedizione inclusa) ------
+# Si avvisa per QUALSIASI annuncio, nuovo o usato, che costa al massimo "target".
+# tipo: nvme = SSD M.2 NVMe formato 2280 (niente M.2 SATA, niente 2230/2242)
+#       sata = SSD SATA da 2,5"
+# attivo: false -> prodotto ignorato
+prodotti:
+  - id: nvme_2tb
+    nome: "SSD M.2 NVMe 2TB"
+    tipo: nvme
+    tb: 2
+    target: 150
+
+  - id: nvme_1tb
+    nome: "SSD M.2 NVMe 1TB"
+    tipo: nvme
+    tb: 1
+    target: 70
+
+  - id: sata_2tb
+    nome: "SSD SATA 2,5\" 2TB"
+    tipo: sata
+    tb: 2
+    target: 100
+
+  - id: sata_1tb
+    nome: "SSD SATA 2,5\" 1TB"
+    tipo: sata
+    tb: 1
+    target: 50
+
+# --- Testi di ricerca ---------------------------------------------------
+# usato: Subito, Vinted, Wallapop, eBay (valgono sia per NVMe sia per SATA:
+#        il tipo lo stabilisce l'IA). La fascia di prezzo è calcolata dai target.
+# nuovo: Idealo (negozi), ogni "nuovo_ogni_ore".
+ricerche:
+  usato:
+    - "ssd 2tb"
+    - "nvme 2tb"
+    - "ssd 1tb"
+    - "nvme 1tb"
+  nuovo:
+    - "ssd nvme 2tb"
+    - "ssd nvme 1tb"
+    - "ssd sata 2tb"
+    - "ssd sata 1tb"
+
+# --- Regole -------------------------------------------------------------
 regole:
-  giorni_mediana: 30          # finestra per le mediane
-  usato_max_su_nuovo: 0.70    # usato "buon prezzo" se <= 70% del nuovo
-  soglia_affare: 0.60         # sotto il 60% -> etichetta gialla "affare, verifica"
-  soglia_truffa: 0.50         # sotto il 50% -> etichetta rossa "possibile truffa"
-  minimo_su_nuovo: 0.15       # sotto il 15% non è il prodotto (scatole, cavi): annuncio ignorato
-  nuovo_calo: 0.90            # nuovo: avvisa se <= 90% della mediana 30 gg
-  min_campioni_usato: 5       # annunci minimi per fidarsi della mediana usato
-  min_giorni_storico_nuovo: 7 # giorni minimi prima di segnalare "minimo storico"
+  soglia_truffa: 0.50         # sotto il 50% del target -> etichetta rossa "possibile truffa" (si avvisa comunque)
+  minimo_su_target: 0.20      # sotto il 20% del target non è un SSD (cavi, adattatori, prezzi finti): ignorato
+  salute_minima: 90           # usato: salute del disco indicata (testo o screenshot) sotto il 90% -> scartato
+                              # (se la salute non è indicata l'annuncio passa)
 
-# --- Budget massimo per tipo (spedizione inclusa) -----------------------
-# Sopra questa cifra non arriva nessun avviso, né per l'usato né per il nuovo.
-# Un prodotto può avere un suo "budget:" che sostituisce questo.
-budget:
-  gpu: 550
-  cpu: 250
-  ram: 180
-
-# --- Target per condizione (telefoni, spedizione inclusa) ---------------
-# Avviso per QUALSIASI annuncio sotto la cifra della sua condizione (07/12/2026: 350 € per tutti).
-# Batteria: sempre al 100% e mai sostituita, letta dal testo o dalle foto (IA).
-# Se la percentuale non si trova da nessuna parte l'annuncio è scartato (un nuovo sigillato vale 100%).
-target:
-  telefono:
-    nuovo: 350
-    ricondizionato: 350     # solo "Ricondizionato - Eccellente/certificato" (eBay) o "come nuovo" (Subito, Vinted)
-    usato: 350              # anche un "Nuovo" smentito dalla descrizione (es. batteria 99%)
-
-# --- Verifica con l'IA (Claude) -------------------------------------------
-# Prima di avvisare per un telefono, Claude legge titolo, descrizione e foto: modello giusto,
-# batteria al 100% (anche dallo screenshot), batteria non sostituita, niente difetti gravi.
-# Serve ANTHROPIC_API_KEY nel file .env; senza, il bot usa solo le regole sul testo.
+# --- Verifica con l'IA (Claude): SEMPRE, prima di ogni avviso ------------
+# Claude legge titolo, descrizione e foto: tipo (NVMe 2280 / SATA 2,5"), capienza,
+# salute, difetti, falsi. Senza ANTHROPIC_API_KEY (o se l'API non risponde) non parte
+# nessun avviso: gli annunci vengono riprovati al giro successivo.
 ia:
-  attiva: true
-  modello: claude-haiku-5-5   # scelto il 07/12/2026: circa 0,1 centesimi per annuncio con le foto
-  max_foto: 8                 # foto inviate per annuncio
+  modello: claude-haiku-5-5   # circa 0,1 centesimi per annuncio con le foto
+  max_foto: 6                 # foto inviate per annuncio
   max_per_giro: 40            # verifiche massime per esecuzione (le altre al giro dopo)
 
-# --- Filtri sui negozi (per calcolare il prezzo del nuovo) ------------
-negozi:
-  stelle_minime: 3.5          # media recensioni del negozio su Trovaprezzi
-  recensioni_minime: 30
-  escludi:                    # marketplace/negozi da non usare come riferimento (basta che il nome lo contenga)
-    - eBay
-    - aliexpress
-  # Nota: su Idealo stelle e recensioni dei negozi non sono disponibili.
+# --- Negozi da ignorare su Idealo (basta che il nome lo contenga) --------
+negozi_esclusi:
+  - aliexpress                # SSD "2TB" a 30 €: capienza falsa
+  - temu
+  - wish
+  - joom
 
 # --- Frequenze ---------------------------------------------------------
 frequenze:
-  nuovo_ogni_ore: 2           # quanto spesso rileggere il nuovo (Idealo)
-  trovaprezzi_ogni_ore: 8     # Trovaprezzi più di rado: blocca (DataDome) se lo si chiama troppo
+  nuovo_ogni_ore: 1           # quanto spesso rileggere Idealo
   riepilogo_settimanale: lunedi
 
 # --- Parole che scartano un annuncio (titolo o descrizione) -----------
@@ -66,337 +86,16 @@ scarta_se_contiene:
   - "per ricambi"
   - "solo scatola"
   - "scatola vuota"
-  - "box vuoto"
   - "\\bcerco\\b"
   - "\\bcompro\\b"
   - "\\bscambio\\b"
   - "\\bscambi\\b"
   - difettos
   - "da riparare"
-  - "artefatti"
-  - "no video"
-  - '\brott[oaie]\b'          # schermo rotto, vetro rotto
-  - crepat
-  - incrinat
   - '\bbroken\b'
-  - '\bcracked\b'
   - '\bkaputt'
-  - fissur                    # FR/PT: vetro incrinato
   - '[àa] r[ée]parer'
-  - 'a reparar'
-  - reparier
   - 'en l.[ée]tat'            # FR: venduto così com'è
-  - '(que|seulement|uniquement) la photo'   # truffa: si vende solo la foto
   - 'solo (la )?foto\b'
   - 'only (the )?(photo|picture)'
-
-# --- Parole sospette nella descrizione (aggiungono un avviso) ---------
-sospetto_se_contiene:
-  - bonifico
-  - "amici e familiari"
-  - "amici e parenti"
-  - "friends"
-  - whatsapp
-  - telegram
-  - "solo spedizione"
-  - "scrivimi (a|su|alla) "
-  - "@gmail"
-  - "@hotmail"
-  - "@libero"
-  - "\\+39"
-  - "\\b3\\d{2}[ .]?\\d{6,7}\\b"
-  - "ricarica postepay"
-  - postepay
-
-# --- Prodotti da cercare -----------------------------------------------
-# tutti:   espressioni che DEVONO comparire nel titolo
-# escludi: espressioni che NON devono comparire nel titolo
-# subito / ebay: testi di ricerca
-# trovaprezzi: pagina offerte (ordinata per prezzo totale)
-# attivo: false -> prodotto ignorato dal bot (togli la riga per riattivarlo)
-prodotti:
-
-  # ---------------- SCHEDE VIDEO ----------------
-  - id: rx9060xt16
-    nome: "RX 9060 XT 16GB"
-    tipo: gpu
-    attivo: false             # già acquistata (07/12/2026)
-    tutti: ["9060\\s?xt"]
-    escludi: ["\\b8\\s?gb?\\b", "\\b8g\\b"]
-    richiede: ["16\\s?g"]         # "16GB" deve comparire in titolo o descrizione (se no può essere l'8GB)
-    subito: ["rx 9060 xt"]
-    ebay: "rx 9060 xt 16gb"
-    trovaprezzi: "https://www.trovaprezzi.it/prezzo_schede-grafiche_rx_9060_xt_16gb.aspx?sort=prezzo_totale"
-
-  - id: rx9070
-    nome: "RX 9070"
-    tipo: gpu
-    attivo: false             # già acquistata (07/12/2026)
-    tutti: ["9070"]
-    escludi: ["9070\\s?xt", "\\bxt\\b", "9070\\s?gre", "\\bgre\\b", "\\b12\\s?gb?\\b"]
-    subito: ["rx 9070"]
-    ebay: "rx 9070"
-    trovaprezzi: "https://www.trovaprezzi.it/prezzo_schede-grafiche_rx_9070_16gb.aspx?sort=prezzo_totale"
-
-  - id: rx9070xt
-    nome: "RX 9070 XT"
-    tipo: gpu
-    attivo: false             # già acquistata (07/12/2026)
-    tutti: ["9070\\s?xt"]
-    escludi: []
-    subito: ["rx 9070 xt"]
-    ebay: "rx 9070 xt"
-    trovaprezzi: "https://www.trovaprezzi.it/prezzo_schede-grafiche_rx_9070_xt.aspx?sort=prezzo_totale"
-
-  - id: rx7800xt
-    nome: "RX 7800 XT"
-    tipo: gpu
-    attivo: false             # già acquistata (07/12/2026)
-    tutti: ["7800\\s?xt"]
-    escludi: []
-    subito: ["rx 7800 xt"]
-    ebay: "rx 7800 xt"
-    trovaprezzi: "https://www.trovaprezzi.it/prezzo_schede-grafiche_rx_7800_xt.aspx?sort=prezzo_totale"
-
-  - id: rx7900gre
-    nome: "RX 7900 GRE"
-    tipo: gpu
-    attivo: false             # già acquistata (07/12/2026)
-    tutti: ["7900\\s?gre"]
-    escludi: []
-    subito: ["rx 7900 gre"]
-    ebay: "rx 7900 gre"
-    trovaprezzi: "https://www.trovaprezzi.it/prezzo_schede-grafiche_rx_7900_gre.aspx?sort=prezzo_totale"
-
-  - id: rx7900xt
-    nome: "RX 7900 XT"
-    tipo: gpu
-    attivo: false             # già acquistata (07/12/2026)
-    tutti: ["7900\\s?xt"]
-    escludi: ["7900\\s?xtx", "\\bxtx\\b"]
-    subito: ["rx 7900 xt"]
-    ebay: "rx 7900 xt"
-    trovaprezzi: "https://www.trovaprezzi.it/prezzo_schede-grafiche_rx_7900_xt.aspx?sort=prezzo_totale"
-
-  - id: rtx5060ti16
-    nome: "RTX 5060 Ti 16GB"
-    tipo: gpu
-    attivo: false             # già acquistata (07/12/2026)
-    tutti: ["5060\\s?ti"]
-    escludi: ["\\b8\\s?gb?\\b", "\\b8g\\b"]
-    richiede: ["16\\s?g"]
-    subito: ["rtx 5060 ti"]
-    ebay: "rtx 5060 ti 16gb"
-    trovaprezzi: "https://www.trovaprezzi.it/prezzo_schede-grafiche_rtx_5060_ti_16gb.aspx?sort=prezzo_totale"
-
-  - id: rtx5070ti
-    nome: "RTX 5070 Ti"
-    tipo: gpu
-    attivo: false             # già acquistata (07/12/2026)
-    tutti: ["5070\\s?ti"]
-    escludi: []
-    subito: ["rtx 5070 ti"]
-    ebay: "rtx 5070 ti"
-    trovaprezzi: "https://www.trovaprezzi.it/prezzo_schede-grafiche_rtx_5070_ti.aspx?sort=prezzo_totale"
-
-  - id: rtx4070tis
-    nome: "RTX 4070 Ti Super"
-    tipo: gpu
-    attivo: false             # già acquistata (07/12/2026)
-    tutti: ["4070\\s?ti", "super"]
-    escludi: []
-    subito: ["4070 ti super"]
-    ebay: "rtx 4070 ti super"
-    trovaprezzi: "https://www.trovaprezzi.it/prezzo_schede-grafiche_rtx_4070_ti_super.aspx?sort=prezzo_totale"
-
-  # ---------------- RAM ----------------
-  - id: ddr4_32_3600
-    nome: "DDR4 32GB (2x16) 3600 CL18 o meglio"
-    tipo: ram
-    attivo: false             # già acquistato (26/11/2026)
-    tutti: ["ddr4", "3600", "(2\\s?x\\s?16|16\\s?gb?\\s?x\\s?2|16\\s?x\\s?2)"]
-    escludi: ["so-?dimm", "laptop", "notebook", "portatil", "ddr5", "4\\s?x\\s?8", "2\\s?x\\s?8\\b"]
-    cl_max: 18
-    subito: ["ddr4 32gb 3600", "ddr4 2x16 3600"]
-    ebay: "ddr4 32gb 2x16 3600"
-    trovaprezzi: "https://www.trovaprezzi.it/prezzo_ram_ddr4_32gb_2x16gb_3600.aspx?sort=prezzo_totale"
-
-  - id: ddr4_32_3200
-    nome: "DDR4 32GB (2x16) 3200 CL16"
-    tipo: ram
-    attivo: false             # già acquistato (26/11/2026)
-    tutti: ["ddr4", "3200", "(2\\s?x\\s?16|16\\s?gb?\\s?x\\s?2|16\\s?x\\s?2)"]
-    escludi: ["so-?dimm", "laptop", "notebook", "portatil", "ddr5", "4\\s?x\\s?8", "2\\s?x\\s?8\\b"]
-    cl_max: 16
-    subito: ["ddr4 32gb 3200", "ddr4 2x16 3200"]
-    ebay: "ddr4 32gb 2x16 3200 cl16"
-    trovaprezzi: "https://www.trovaprezzi.it/prezzo_ram_ddr4_32gb_2x16gb_3200_cl16.aspx?sort=prezzo_totale"
-
-  # ---------------- CPU ----------------
-  - id: r7_5700x3d
-    nome: "Ryzen 7 5700X3D"
-    tipo: cpu
-    attivo: false             # già acquistato (26/11/2026)
-    tutti: ["5700\\s?x3d"]
-    escludi: ["\\bpc\\b", "computer", "bundle", "kit", "scheda madre", "\\bb[45]50", "\\bx[45]70", "rtx", "\\brx\\b", "gtx"]
-    subito: ["5700x3d"]
-    ebay: "ryzen 7 5700x3d"
-    trovaprezzi: "https://www.trovaprezzi.it/prezzo_processori_ryzen_7_5700x3d.aspx?sort=prezzo_totale"
-
-  - id: r7_5800x3d
-    nome: "Ryzen 7 5800X3D"
-    tipo: cpu
-    attivo: false             # già acquistato (26/11/2026)
-    tutti: ["5800\\s?x3d"]
-    escludi: ["\\bpc\\b", "computer", "bundle", "kit", "scheda madre", "\\bb[45]50", "\\bx[45]70", "rtx", "\\brx\\b", "gtx"]
-    subito: ["5800x3d"]
-    ebay: "ryzen 7 5800x3d"
-    trovaprezzi: "https://www.trovaprezzi.it/prezzo_processori_ryzen_7_5800x3d.aspx?sort=prezzo_totale"
-
-  # ---------------- IPHONE (dal 15 in poi) ----------------
-  # Nuovo, ricondizionato e usato, tutti a 350 € e batteria 100%: vedi target e ia (in alto)
-  # Esclusi 16e e 17e (la linea "economica", ex SE) e iPhone Air
-  # Prezzo del nuovo solo da Idealo: niente Trovaprezzi, che blocca se chiamato troppo
-
-  - id: iphone15
-    nome: "iPhone 15"
-    tipo: telefono
-    tutti: ["iphone\\s?15(?!\\s?(pro|plus|\\+))"]
-    escludi: ["\\bpro\\b", "\\bplus\\b", "\\bmax\\b"]
-    subito_categoria: telefonia
-    subito: ["iphone 15"]
-    ebay: "apple iphone 15"
-    ebay_condizioni: "1000|1500|2000|2010|3000"   # nuovo, nuovo altro, ricondizionato certificato/eccellente, usato
-
-  - id: iphone15plus
-    nome: "iPhone 15 Plus"
-    tipo: telefono
-    tutti: ["iphone\\s?15\\s?(plus|\\+)"]
-    escludi: ["\\bpro\\b"]
-    subito_categoria: telefonia
-    subito: ["iphone 15 plus"]
-    ebay: "apple iphone 15 plus"
-    ebay_condizioni: "1000|1500|2000|2010|3000"   # nuovo, nuovo altro, ricondizionato certificato/eccellente, usato
-
-  - id: iphone15pro
-    nome: "iPhone 15 Pro"
-    tipo: telefono
-    tutti: ["iphone\\s?15\\s?pro"]
-    escludi: ["\\bmax\\b"]
-    subito_categoria: telefonia
-    subito: ["iphone 15 pro"]
-    ebay: "apple iphone 15 pro"
-    ebay_condizioni: "1000|1500|2000|2010|3000"   # nuovo, nuovo altro, ricondizionato certificato/eccellente, usato
-
-  - id: iphone15promax
-    nome: "iPhone 15 Pro Max"
-    tipo: telefono
-    tutti: ["iphone\\s?15\\s?pro\\s?max"]
-    escludi: []
-    subito_categoria: telefonia
-    subito: ["iphone 15 pro max"]
-    ebay: "apple iphone 15 pro max"
-    ebay_condizioni: "1000|1500|2000|2010|3000"   # nuovo, nuovo altro, ricondizionato certificato/eccellente, usato
-
-  - id: iphone16e
-    nome: "iPhone 16e"
-    tipo: telefono
-    attivo: false             # non interessa (27/11/2026)
-    tutti: ["iphone\\s?16\\s?e\\b"]
-    escludi: []
-    subito_categoria: telefonia
-    subito: ["iphone 16e"]
-    ebay: "apple iphone 16e"
-    ebay_condizioni: "1000|1500|2000|2010|3000"   # nuovo, nuovo altro, ricondizionato certificato/eccellente, usato
-
-  - id: iphone16
-    nome: "iPhone 16"
-    tipo: telefono
-    tutti: ["iphone\\s?16(?!\\s?(e\\b|pro|plus|\\+))"]
-    escludi: ["\\bpro\\b", "\\bplus\\b", "\\bmax\\b"]
-    subito_categoria: telefonia
-    subito: ["iphone 16"]
-    ebay: "apple iphone 16"
-    ebay_condizioni: "1000|1500|2000|2010|3000"   # nuovo, nuovo altro, ricondizionato certificato/eccellente, usato
-
-  - id: iphone16plus
-    nome: "iPhone 16 Plus"
-    tipo: telefono
-    tutti: ["iphone\\s?16\\s?(plus|\\+)"]
-    escludi: ["\\bpro\\b"]
-    subito_categoria: telefonia
-    subito: ["iphone 16 plus"]
-    ebay: "apple iphone 16 plus"
-    ebay_condizioni: "1000|1500|2000|2010|3000"   # nuovo, nuovo altro, ricondizionato certificato/eccellente, usato
-
-  - id: iphone16pro
-    nome: "iPhone 16 Pro"
-    tipo: telefono
-    tutti: ["iphone\\s?16\\s?pro"]
-    escludi: ["\\bmax\\b"]
-    subito_categoria: telefonia
-    subito: ["iphone 16 pro"]
-    ebay: "apple iphone 16 pro"
-    ebay_condizioni: "1000|1500|2000|2010|3000"   # nuovo, nuovo altro, ricondizionato certificato/eccellente, usato
-
-  - id: iphone16promax
-    nome: "iPhone 16 Pro Max"
-    tipo: telefono
-    tutti: ["iphone\\s?16\\s?pro\\s?max"]
-    escludi: []
-    subito_categoria: telefonia
-    subito: ["iphone 16 pro max"]
-    ebay: "apple iphone 16 pro max"
-    ebay_condizioni: "1000|1500|2000|2010|3000"   # nuovo, nuovo altro, ricondizionato certificato/eccellente, usato
-
-  - id: iphone17e
-    nome: "iPhone 17e"
-    tipo: telefono
-    attivo: false             # non interessa (27/11/2026)
-    tutti: ["iphone\\s?17\\s?e\\b"]
-    escludi: []
-    subito_categoria: telefonia
-    subito: ["iphone 17e"]
-    ebay: "apple iphone 17e"
-    ebay_condizioni: "1000|1500|2000|2010|3000"   # nuovo, nuovo altro, ricondizionato certificato/eccellente, usato
-
-  - id: iphone17
-    nome: "iPhone 17"
-    tipo: telefono
-    tutti: ["iphone\\s?17(?!\\s?(e\\b|pro|plus|\\+|air))"]
-    escludi: ["\\bpro\\b", "\\bmax\\b", "\\bair\\b"]
-    subito_categoria: telefonia
-    subito: ["iphone 17"]
-    ebay: "apple iphone 17"
-    ebay_condizioni: "1000|1500|2000|2010|3000"   # nuovo, nuovo altro, ricondizionato certificato/eccellente, usato
-
-  - id: iphoneair
-    nome: "iPhone Air"
-    tipo: telefono
-    attivo: false             # non interessa (07/12/2026)
-    tutti: ["iphone\\s?(17\\s?)?air"]
-    escludi: []
-    subito_categoria: telefonia
-    subito: ["iphone air"]
-    ebay: "apple iphone air"
-    ebay_condizioni: "1000|1500|2000|2010|3000"   # nuovo, nuovo altro, ricondizionato certificato/eccellente, usato
-
-  - id: iphone17pro
-    nome: "iPhone 17 Pro"
-    tipo: telefono
-    tutti: ["iphone\\s?17\\s?pro"]
-    escludi: ["\\bmax\\b"]
-    subito_categoria: telefonia
-    subito: ["iphone 17 pro"]
-    ebay: "apple iphone 17 pro"
-    ebay_condizioni: "1000|1500|2000|2010|3000"   # nuovo, nuovo altro, ricondizionato certificato/eccellente, usato
-
-  - id: iphone17promax
-    nome: "iPhone 17 Pro Max"
-    tipo: telefono
-    tutti: ["iphone\\s?17\\s?pro\\s?max"]
-    escludi: []
-    subito_categoria: telefonia
-    subito: ["iphone 17 pro max"]
-    ebay: "apple iphone 17 pro max"
-    ebay_condizioni: "1000|1500|2000|2010|3000"   # nuovo, nuovo altro, ricondizionato certificato/eccellente, usato
+  - '(que|seulement|uniquement) la photo'
