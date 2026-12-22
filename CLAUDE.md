@@ -26,7 +26,7 @@ bot-annunci-pc/
   bot/telegram.py               # sendMessage HTML; --dry-run stampa invece di inviare
   bot/sources/subito.py         # __NEXT_DATA__; fascia di prezzo con &ps=/&pe= (senza, i risultati sono PC interi)
   bot/sources/vinted.py         # /catalog (Next.js) con price_from/price_to; dettagli() legge descrizione, foto, spedizione (prima dell'IA)
-  bot/sources/wallapop.py       # API pubblica api.wallapop.com/api/v3/search (IT + ES spedibili), min/max_sale_price, 4 pagine (meta.next_page); dai server GitHub spesso 403
+  bot/sources/wallapop.py       # API pubblica api.wallapop.com/api/v3/search (IT + ES spedibili), min/max_sale_price, 10 pagine (meta.next_page); dai server GitHub spesso 403
   bot/sources/idealo.py         # NUOVO: /risultati.html, JSON base64; ogni risultato → Annuncio fonte "Idealo"; characteristics → descrizione
   bot/sources/ebay.py           # API Browse ufficiale (facoltativa)
   tests/test_bot.py             # test offline: python tests\test_bot.py

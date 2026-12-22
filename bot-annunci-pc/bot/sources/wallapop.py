@@ -15,7 +15,7 @@ from urllib.parse import urlencode
 
 from ..common import Annuncio, Http, HttpErrore
 
-PAGINE = 4  # pagine lette per ricerca (~25-40 annunci l'una)
+PAGINE = 10  # pagine lette per ricerca (10-30 annunci l'una; le ultime sono più vecchie o meno pertinenti)
 
 URL = "https://api.wallapop.com/api/v3/search"
 URL_ANNUNCIO = "https://it.wallapop.com/item/{slug}"

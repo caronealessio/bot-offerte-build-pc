@@ -214,7 +214,7 @@ def test_wallapop_pagine():
     assert [a.id for a in out] == ["w1", "w2", "w3"]
     assert http.urls[1] == "https://api.wallapop.com/api/v3/search?next_page=t2"
     # limite di pagine
-    http = FintoHttp([pagina(i, f"t{i + 1}") for i in range(1, 10)])
+    http = FintoHttp([pagina(i, f"t{i + 1}") for i in range(1, 21)])
     assert len(wallapop.cerca(http, "ssd 2tb")) == wallapop.PAGINE
     # errore dopo la prima pagina: si tengono i risultati letti
     http = FintoHttp([pagina(1, "t2"), HttpErrore("HTTP 403", 403)])
