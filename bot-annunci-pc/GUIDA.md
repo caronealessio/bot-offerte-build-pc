@@ -43,8 +43,8 @@ Su GitHub apri `bot-annunci-pc/config.yaml`, clicca sulla matita, modifica `targ
 Il cron interno di GitHub saltava quasi tutti i giri, quindi il bot viene avviato dall'esterno dal sito gratuito
 **cron-job.org**, che ogni 10 minuti chiede a GitHub di eseguire il workflow.
 
-**1. Token GitHub** (github.com → foto profilo → *Settings* → *Developer settings* → *Personal access tokens* →
-*Fine-grained tokens* → *Generate new token*):
+**1. Token GitHub** (github.com → foto profilo → *Settings* → *Credentials* → *Fine-grained personal access tokens* →
+*Generate new token*, oppure direttamente https://github.com/settings/personal-access-tokens/new):
 - Token name: `cron-job bot annunci`; Expiration: la durata più lunga possibile (segnati la scadenza);
 - Repository access: *Only select repositories* → `bot-offerte-build-pc`;
 - Permissions → Repository permissions → **Actions: Read and write** (nient'altro);
