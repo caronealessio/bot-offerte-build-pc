@@ -2,7 +2,7 @@
 
 ## Cosa fa
 
-Ogni 10 minuti, su GitHub Actions (non serve nessun PC acceso):
+Ogni 10 minuti, su GitHub Actions avviato da cron-job.org (non serve nessun PC acceso):
 
 1. legge gli annunci di **Subito, Vinted, Wallapop** ed **eBay** (se ci sono le chiavi) e, ogni ora, le offerte dei negozi su **Idealo**.
    Su Subito, Vinted e Wallapop tiene **solo gli annunci acquistabili sulla piattaforma** (spedizione col pagamento protetto): gli annunci "solo ritiro" non arrivano mai;
@@ -37,6 +37,33 @@ Su GitHub apri `bot-annunci-pc/config.yaml`, clicca sulla matita, modifica `targ
 | `TELEGRAM_CHAT_ID` | sì | il tuo chat ID |
 | `ANTHROPIC_API_KEY` | sì | chiave dell'IA (platform.claude.com) |
 | `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET` | no | API eBay |
+
+## Avvio ogni 10 minuti (cron-job.org)
+
+Il cron interno di GitHub saltava quasi tutti i giri, quindi il bot viene avviato dall'esterno dal sito gratuito
+**cron-job.org**, che ogni 10 minuti chiede a GitHub di eseguire il workflow.
+
+**1. Token GitHub** (github.com → foto profilo → *Settings* → *Developer settings* → *Personal access tokens* →
+*Fine-grained tokens* → *Generate new token*):
+- Token name: `cron-job bot annunci`; Expiration: la durata più lunga possibile (segnati la scadenza);
+- Repository access: *Only select repositories* → `bot-offerte-build-pc`;
+- Permissions → Repository permissions → **Actions: Read and write** (nient'altro);
+- *Generate token* e copialo (si vede una volta sola). Non scriverlo in nessun file del progetto.
+
+**2. Cron job** (cron-job.org → registrati → *Create cronjob*):
+- Title: `Bot annunci SSD`;
+- URL: `https://api.github.com/repos/caronealessio/bot-offerte-build-pc/actions/workflows/bot.yml/dispatches`
+- Execution schedule: *Custom* → minuti `4,14,24,34,44,54`, ogni ora, ogni giorno;
+- scheda **Advanced**:
+  - Request method: **POST**;
+  - Headers: `Authorization` = `Bearer IL_TUO_TOKEN` · `Accept` = `application/vnd.github+json` ·
+    `X-GitHub-Api-Version` = `2022-11-28`
+  - Request body: `{"ref":"main"}`
+- *Notifications*: attiva l'email "if execution fails".
+- *Test run*: la risposta giusta è **204 No Content** e in GitHub → Actions parte un giro "Manually run".
+
+Se il token scade (o lo revochi) i giri si fermano: cron-job.org manda l'email di errore (401). Basta generarne
+uno nuovo e sostituirlo nell'header `Authorization`.
 
 ## Avvio manuale e controlli
 

@@ -1,12 +1,12 @@
 name: Bot annunci SSD
 
-# Gira su GitHub ogni 10 minuti (dal 21/12/2026): non serve più il PC di casa acceso.
-# GitHub può ritardare le esecuzioni programmate di qualche minuto nelle ore di punta.
+# Gira su GitHub ogni 10 minuti, avviato da cron-job.org (dal 22/12/2026) con l'API
+# "workflow_dispatch" (POST .../actions/workflows/bot.yml/dispatches, body {"ref":"main"}).
+# Il cron di GitHub ("schedule") è stato tolto: saltava quasi tutti i giri (2 su ~100 in 16 ore).
+# Senza "schedule" GitHub non disattiva più il workflow dopo 60 giorni.
 # Lo stato (annunci visti, verifiche IA) NON va nel repository, che è pubblico:
 # viaggia nella cache di Actions (ogni giro ripristina l'ultima copia e ne salva una nuova).
 on:
-  schedule:
-    - cron: "4,14,24,34,44,54 * * * *"   # ogni 10 minuti (evitando il minuto :00, il più congestionato)
   workflow_dispatch:
     inputs:
       modalita:
@@ -18,7 +18,7 @@ on:
 
 permissions:
   contents: read
-  actions: write   # salvare/pulire la cache dello stato e tenere attivo il workflow
+  actions: write   # salvare/pulire la cache dello stato
 
 concurrency:
   group: bot-annunci
@@ -87,15 +87,3 @@ jobs:
           # tiene le 5 copie più recenti
           gh cache list -R "$GITHUB_REPOSITORY" --key stato- --sort created_at --order desc --limit 100 \
             --json id --jq '.[5:][].id' | xargs -r -n1 gh cache delete -R "$GITHUB_REPOSITORY"
-
-      - name: Tieni attivo il workflow
-        # GitHub disattiva le esecuzioni programmate dei repository pubblici dopo 60 giorni senza
-        # attività: riattivarlo una volta al giorno (alle 04:xx UTC) azzera il conteggio
-        if: github.event_name == 'schedule'
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if [ "$(date -u +%H)" = "04" ] && [ "$(date -u +%M)" -lt 10 ]; then
-            gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/bot.yml/enable" && echo "Workflow riattivato"
-          fi

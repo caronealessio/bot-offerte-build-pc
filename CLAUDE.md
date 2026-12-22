@@ -5,15 +5,15 @@ Ambiente: Windows 11, PowerShell, repo in `C:\Workspace\bot-offerte-build-pc`. I
 
 ## Cos'è
 È un bot Python che cerca **SSD nuovi e usati sotto un prezzo target** e manda avvisi su Telegram. **Dal 21/12/2026 cerca solo SSD**: tutto il codice di iPhone, GPU, CPU e RAM è stato rimosso (resta nella storia di git, commit fino a `dc54ba2`). **Ogni annuncio sotto target viene verificato dall'IA** (Claude Haiku 5.5: testo e foto) prima dell'avviso, sempre: senza IA non parte nessun avviso.
-**Gira su GitHub Actions** (repo pubblico `caronealessio/bot-offerte-build-pc`, minuti gratuiti illimitati): `.github/workflows/bot.yml`, cron ogni 10 min (`4,14,24,34,44,54`; con `4-59/10` GitHub non avviava i giri), più avvio manuale (`modalita`: `normale` | `prova` = dry-run senza salvare lo stato | `test-telegram`). Secrets: `TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID`, `ANTHROPIC_API_KEY` (obbligatori), `EBAY_CLIENT_ID/SECRET` (facoltativi).
-**Stato** (`data/stato.json`) nella **cache di Actions**: si ripristina l'ultima copia (`restore-keys: stato-`) e se ne salva una nuova per giro (`stato-<run_id>-<attempt>`); il workflow cancella le copie oltre le 5 più recenti. Non va nel repository (pubblico). Il passo "Tieni attivo il workflow" riattiva il workflow via API una volta al giorno (GitHub disattiva i cron dei repo pubblici dopo 60 giorni senza attività).
+**Gira su GitHub Actions** (repo pubblico `caronealessio/bot-offerte-build-pc`, minuti gratuiti illimitati): `.github/workflows/bot.yml`, avviato **ogni 10 min da cron-job.org** (dal 22/12/2026) con l'API `workflow_dispatch` (token GitHub fine-grained solo "Actions: scrittura" su questo repo, gestito da Alessio su cron-job.org); il cron `schedule` di GitHub è stato tolto perché saltava quasi tutti i giri (2 su ~100 in 16 ore). Anche avvio manuale (`modalita`: `normale` | `prova` = dry-run senza salvare lo stato | `test-telegram`). Secrets: `TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID`, `ANTHROPIC_API_KEY` (obbligatori), `EBAY_CLIENT_ID/SECRET` (facoltativi).
+**Stato** (`data/stato.json`) nella **cache di Actions**: si ripristina l'ultima copia (`restore-keys: stato-`) e se ne salva una nuova per giro (`stato-<run_id>-<attempt>`); il workflow cancella le copie oltre le 5 più recenti. Non va nel repository (pubblico). Senza `schedule` non c'è più il rischio che GitHub disattivi il workflow dopo 60 giorni: il passo "Tieni attivo" è stato tolto. Se il token di cron-job.org scade, i giri si fermano: cron-job.org avvisa via email.
 Trovaprezzi è stato tolto: blocca gli IP di GitHub (403/DataDome). Il PC di casa non serve più: l'attività `Bot annunci PC` dell'Utilità di pianificazione è da disattivare; `esegui-bot.ps1` resta per prove locali (legge `.env`).
 
 ## Struttura (attenzione: il codice è nella SOTTOCARTELLA `bot-annunci-pc/`)
 ```
 esegui-bot.ps1                  # lanciatore locale (prove), accetta --dry-run
 .env / .env.example             # chiavi per le prove locali (ignorato da git)
-.github/workflows/bot.yml       # cron ogni 10 min + manuale; stato nella cache di Actions
+.github/workflows/bot.yml       # solo workflow_dispatch (cron-job.org ogni 10 min + manuale); stato nella cache di Actions
 bot-annunci-pc/
   config.yaml                   # prodotti (id, tipo nvme|sata, tb, target), ricerche usato/nuovo, regole, ia, negozi_esclusi, scarta_se_contiene
   GUIDA.md / README.md          # guida per Alessio
