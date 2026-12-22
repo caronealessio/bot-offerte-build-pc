@@ -20,13 +20,13 @@ bot-annunci-pc/
   bot/main.py                   # Esecuzione: raccogli() → valuta() → avvisa(); controlla_fonti(), riepilogo()
   bot/matching.py               # filtro gratuito sul titolo: candidati() (parola SSD, capienza 1/2 TB unica, ESCLUSIONI: esterni, box, PC, HDD, lotti, 2230/2242...), tipi_possibili()
   bot/ia.py                     # Verifica (Pydantic, output strutturato, effort low, max 6 foto) + classifica(): regole finali indipendenti dal prezzo
-  bot/prezzi.py                 # costo() (Vinted: + commissione + spedizione), fascia() di ricerca, etichetta()
+  bot/prezzi.py                 # costo() (Vinted: + commissione + spedizione; Wallapop: + sped. 4 € IT/8 € estero + protezione 5% min 1 €, stime), fascia(), etichetta()
   bot/storico.py                # Stato: visti, verifiche, errori, meta, settimana; VERSIONE_DATI=3 (i dati vecchi si azzerano)
   bot/common.py                 # Annuncio, euro(), Http (curl_cffi impersonate="chrome", 1 ritentativo su 403)
   bot/telegram.py               # sendMessage HTML; --dry-run stampa invece di inviare
   bot/sources/subito.py         # __NEXT_DATA__; fascia di prezzo con &ps=/&pe= (senza, i risultati sono PC interi)
   bot/sources/vinted.py         # /catalog (Next.js) con price_from/price_to; dettagli() legge descrizione, foto, spedizione (prima dell'IA)
-  bot/sources/wallapop.py       # API pubblica api.wallapop.com/api/v3/search (IT + ES spedibili), min/max_sale_price
+  bot/sources/wallapop.py       # API pubblica api.wallapop.com/api/v3/search (IT + ES spedibili), min/max_sale_price, 4 pagine (meta.next_page); dai server GitHub spesso 403
   bot/sources/idealo.py         # NUOVO: /risultati.html, JSON base64; ogni risultato → Annuncio fonte "Idealo"; characteristics → descrizione
   bot/sources/ebay.py           # API Browse ufficiale (facoltativa)
   tests/test_bot.py             # test offline: python tests\test_bot.py

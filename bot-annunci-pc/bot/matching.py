@@ -23,7 +23,9 @@ _SATA = r"\bsata|2[.,]5|\b8[67]0\s?(evo|qvo)|mx500|bx500|\ba400\b|\bwd blue\b(?!
 
 # certamente non un SSD interno singolo: esterni, box, adattatori, computer interi, lotti
 ESCLUSIONI = [
-    r"estern[oi]", r"external", r"extern[oe]?\b", r"portable", r"port[aá]til\b", r"\busb\b", r"type-?c\b",
+    r"estern[oi]", r"external", r"extern[oe]?\b", r"portable", r"port[aá]til\b",
+    r"(?<!per )(?<!da )(?<!pc )portatil[ei]\b",  # "SSD portatile" = esterno; "SSD per portatile" = interno da laptop
+    r"\busb\b", r"type-?c\b",
     r"thunderbolt",
     r"enclosure", r"\bbox\b", r"\bcase\b", r"alloggiament", r"\bcustodi", r"adattator", r"adapter",
     r"\bdock", r"\briser\b", r"dissipator\w* (per|for)",

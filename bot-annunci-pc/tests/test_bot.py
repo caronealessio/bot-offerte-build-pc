@@ -14,7 +14,7 @@ import yaml  # noqa: E402
 
 from bot import ia  # noqa: E402
 from bot import main as M  # noqa: E402
-from bot.common import Annuncio, euro  # noqa: E402
+from bot.common import Annuncio, HttpErrore, euro  # noqa: E402
 from bot.matching import candidati, capienze, da_scartare, tipi_possibili  # noqa: E402
 from bot.prezzi import costo, etichetta, fascia  # noqa: E402
 from bot.sources import ebay, idealo, subito, vinted, wallapop  # noqa: E402
@@ -184,6 +184,48 @@ def test_parser_wallapop():
     assert [a.id for a in out] == ["w1", "w3"]
     assert out[1].luogo == "Madrid (Spagna)"
     assert out[0].immagini == ["https://cdn.wallapop.com/1.jpg"]
+    # costo: + spedizione stimata (4 € Italia, 8 € dall'estero) + protezione 5% (minimo 1 €)
+    assert costo(out[0]) == 140.5     # 130 + 4 + 6,50
+    assert costo(out[1]) == 134.0     # 120 + 8 + 6
+    assert costo(ann("SSD 1TB", 15, fonte="Wallapop")) == 20.0  # 15 + 4 + 1 (minimo)
+
+
+class FintoHttp:
+    """Risponde con le pagine date, in ordine; un'eccezione nella lista viene sollevata."""
+
+    def __init__(self, risposte):
+        self.risposte, self.urls = list(risposte), []
+
+    def get(self, url, **kw):
+        self.urls.append(url)
+        r = self.risposte.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return type("R", (), {"json": lambda self, d=r: d})()
+
+
+def test_wallapop_pagine():
+    def pagina(i, nxt):
+        d = wp_json([wp_item(i, "SSD NVMe 2TB", 100)])
+        d["meta"] = {"next_page": nxt} if nxt else {}
+        return d
+    http = FintoHttp([pagina(1, "t2"), pagina(2, "t3"), pagina(3, None)])
+    out = wallapop.cerca(http, "ssd 2tb", 20, 150)
+    assert [a.id for a in out] == ["w1", "w2", "w3"]
+    assert http.urls[1] == "https://api.wallapop.com/api/v3/search?next_page=t2"
+    # limite di pagine
+    http = FintoHttp([pagina(i, f"t{i + 1}") for i in range(1, 10)])
+    assert len(wallapop.cerca(http, "ssd 2tb")) == wallapop.PAGINE
+    # errore dopo la prima pagina: si tengono i risultati letti
+    http = FintoHttp([pagina(1, "t2"), HttpErrore("HTTP 403", 403)])
+    assert [a.id for a in wallapop.cerca(http, "ssd 2tb")] == ["w1"]
+    # errore sulla prima pagina: si propaga (salute fonti)
+    http = FintoHttp([HttpErrore("HTTP 403", 403)])
+    try:
+        wallapop.cerca(http, "ssd 2tb")
+        assert False
+    except HttpErrore:
+        pass
 
 
 def test_parser_ebay():
@@ -234,8 +276,13 @@ def test_candidati():
               "Corsair MP600 1TB e 2TB",
               "SSD NVMe 512GB SK hynix BC711",
               "Cerco SSD NVMe 2TB",
-              "Disco Duro SSD Portátil 1TB", "Disque SSD externe 2TB", "M.2 ssd 2TB type-C charge"]:
+              "Disco Duro SSD Portátil 1TB", "Disque SSD externe 2TB", "M.2 ssd 2TB type-C charge",
+              # Wallapop 22/12/2026: titoli spagnoli tradotti in italiano
+              "Disco SSD portatile da 2TB", "SSD portatile 1TB", "Disco SSD portatili 1TB"]:
         assert ids(t) == [], t
+    # "per portatile" = SSD interno da laptop: passa
+    assert ids("SSD Crucial MX500 1TB per portatile") == ["sata_1tb"]
+    assert ids("SSD 2TB da portatile Samsung 870 EVO") == ["sata_2tb"]
     assert da_scartare("SSD 2TB guasto, non rilevato", CFG["scarta_se_contiene"])
     assert not da_scartare("SSD 2TB perfetto", CFG["scarta_se_contiene"])
 

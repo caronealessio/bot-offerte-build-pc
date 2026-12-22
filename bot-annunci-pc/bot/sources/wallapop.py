@@ -3,15 +3,19 @@
 La ricerca è nazionale ma mescola annunci italiani e spagnoli (titoli già tradotti in italiano).
 Si tengono solo gli annunci acquistabili su Wallapop (spedizione col pagamento protetto):
 `is_shippable=true` nella ricerca (filtra solo in parte) e controllo `shipping` sui risultati.
-Il costo di spedizione non è nei risultati: spedizione 0 = "non indicata".
-Niente condizione né recensioni nei risultati. `order_by=newest` restituisce 0 risultati:
-si usa l'ordinamento predefinito (pertinenza), con la fascia di prezzo per togliere gli accessori.
+Il costo di spedizione non è nei risultati: spedizione 0 = "non indicata" (spedizione e protezione
+acquisti sono stimate in prezzi.costo()). Niente condizione né recensioni nei risultati.
+`order_by=newest` dà pagine da 1 solo risultato (22/12/2026): si usa l'ordinamento predefinito
+(pertinenza), con la fascia di prezzo per togliere gli accessori, leggendo più pagine (meta.next_page)
+perché un annuncio nuovo può non stare tra i primi ~25.
 """
 from __future__ import annotations
 
 from urllib.parse import urlencode
 
-from ..common import Annuncio, Http
+from ..common import Annuncio, Http, HttpErrore
+
+PAGINE = 4  # pagine lette per ricerca (~25-40 annunci l'una)
 
 URL = "https://api.wallapop.com/api/v3/search"
 URL_ANNUNCIO = "https://it.wallapop.com/item/{slug}"
@@ -75,6 +79,21 @@ def parse(data: dict) -> list[Annuncio]:
 
 
 def cerca(http: Http, query: str, prezzo_min: float | None = None,
-          prezzo_max: float | None = None) -> list[Annuncio]:
-    r = http.get(url_ricerca(query, prezzo_min, prezzo_max), headers=HEADERS)
-    return parse(r.json())
+          prezzo_max: float | None = None, pagine: int = PAGINE) -> list[Annuncio]:
+    """Legge fino a `pagine` pagine di risultati (meta.next_page). Se una pagina dopo la prima
+    fallisce si tengono i risultati già letti: l'errore vero lo segnala la ricerca successiva."""
+    url = url_ricerca(query, prezzo_min, prezzo_max)
+    out: list[Annuncio] = []
+    for n in range(pagine):
+        try:
+            data = http.get(url, headers=HEADERS).json()
+        except HttpErrore:
+            if n == 0:
+                raise
+            break
+        out += parse(data)
+        nxt = (data.get("meta") or {}).get("next_page")
+        if not nxt:
+            break
+        url = f"{URL}?{urlencode({'next_page': nxt})}"
+    return out

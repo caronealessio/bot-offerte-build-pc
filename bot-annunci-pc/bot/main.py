@@ -25,7 +25,7 @@ import yaml
 from . import ia
 from .common import Annuncio, Http, fmt_euro, prezzo_breve
 from .matching import candidati, capienze, da_scartare
-from .prezzi import costo, etichetta, fascia
+from .prezzi import costo, etichetta, extra_wallapop, fascia
 from .sources import ebay, idealo, subito, vinted, wallapop
 from .storico import ROMA, Stato, oggi, ora_iso
 from .telegram import Telegram, esc
@@ -160,7 +160,9 @@ class Esecuzione:
             if prec is not None and a.totale > prec * 0.95:
                 self.stato.rivisto(a.chiave)  # già visto e prezzo non sceso di almeno il 5%
                 continue
-            if a.totale > max(p["target"] for p in possibili):
+            # Vinted: spedizione nota solo dopo dettagli(); Wallapop: con spedizione e protezione stimate
+            stima = a.totale if a.fonte == "Vinted" else costo(a)
+            if stima > max(p["target"] for p in possibili):
                 self.stato.segna_visto(a.chiave, a.totale)
                 continue
             if a.fonte == "Vinted" and "Vinted" not in self.bloccate:
@@ -204,6 +206,11 @@ class Esecuzione:
         if a.fonte == "Vinted":
             sped = f"sped. {fmt_euro(a.spedizione_min)}" if a.spedizione_min is not None else "sped. stimata"
             prezzo, spedizione = f"<b>{prezzo_breve(tot)}</b> (commissione Vinted e {sped} incluse)", ""
+        elif a.fonte == "Wallapop":
+            sped, prot = extra_wallapop(a)
+            prezzo = (f"<b>{prezzo_breve(tot)}</b> ({prezzo_breve(a.prezzo)} + sped. ~{fmt_euro(sped)} "
+                      f"e protezione acquisti ~{fmt_euro(prot)}, stimate)")
+            spedizione = ""
         elif a.spedizione is None:
             prezzo, spedizione = f"<b>{prezzo_breve(a.prezzo)}</b>", "solo ritiro"
         elif a.spedizione == 0:
