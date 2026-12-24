@@ -47,6 +47,7 @@ In locale il `--dry-run` modifica `data/stato.json` (che in locale non serve pi�
 - Idealo: negozi esclusi AliExpress, Temu, Wish, Joom (capienze false); letto ogni ora.
 - Formato avvisi: etichetta · prodotto · fonte, 📌 titolo, 👉 link, 💰 prezzo, 🤖 nota IA (marca/modello, salute, condizione), 🚚 venditore/spedizione.
 - Primo giro: massimo 3 avvisi per prodotto; poi 8. Riepilogo il lunedì (annunci letti, verifiche, avvisi della settimana). Avviso se una fonte fallisce 3 esecuzioni di fila.
+- `fonti_senza_avvisi` in config.yaml (24/12/2026): **Wallapop** niente messaggi "non risponde"/"tornato a funzionare" (da GitHub risponde sempre 403, da casa funziona). Viene comunque cercato; errore solo nel log.
 - Prezzi di mercato a dicembre 2026 molto sopra i target (2TB NVMe nuovo 255-440 €, 1TB NVMe usato 115-150 €): avvisi rari, è voluto.
 - Costo IA: circa 0,1 centesimi per annuncio; primo giro ~25 verifiche. Credito prepagato con limite mensile 5 USD (impostato da Alessio).
 

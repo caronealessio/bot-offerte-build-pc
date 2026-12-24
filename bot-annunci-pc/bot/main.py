@@ -240,7 +240,10 @@ class Esecuzione:
 
     # ------------------------------------------------------------------
     def controlla_fonti(self):
+        muti = set(self.cfg.get("fonti_senza_avvisi") or [])
         for fonte, esiti in self.esiti.items():
+            if fonte in muti:  # niente messaggi né conteggio: l'errore resta solo nel log
+                continue
             if any(esiti):
                 if self.stato.ok(fonte):
                     self.tg.invia(f"✅ {fonte} è tornato a funzionare.")

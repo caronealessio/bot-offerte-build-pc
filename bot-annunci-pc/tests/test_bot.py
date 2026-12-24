@@ -471,6 +471,21 @@ def test_giro_senza_ia():
         assert sum("Sotto target" in m for m in msgs) == 4   # per l'IA finta sono tutti NVMe 2TB
 
 
+def test_fonti_senza_avvisi():
+    """Wallapop (in fonti_senza_avvisi) non manda "non risponde" né "tornato a funzionare"."""
+    assert "Wallapop" in CFG["fonti_senza_avvisi"]
+    with tempfile.TemporaryDirectory() as tmp:
+        stato = Stato(Path(tmp) / "stato.json")
+        msgs = []
+        for esito in [False] * 4 + [True]:
+            tg = Telegram(dry_run=True)
+            tg.invia = lambda t: msgs.append(t)
+            run = M.Esecuzione(CFG, stato, tg)
+            run.esiti = {"Wallapop": [esito], "Vinted": [False]}
+            run.controlla_fonti()
+        assert len(msgs) == 1 and "Vinted non risponde" in msgs[0], msgs
+
+
 def test_giro_errore_ia():
     with tempfile.TemporaryDirectory() as tmp:
         f = IAFinta(errore="API 400: credito esaurito")

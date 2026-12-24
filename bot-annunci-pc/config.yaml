@@ -78,6 +78,11 @@ frequenze:
   nuovo_ogni_ore: 1           # quanto spesso rileggere Idealo
   riepilogo_settimanale: lunedi
 
+# --- Fonti senza messaggi "non risponde" / "tornato a funzionare" -----
+# La fonte viene comunque cercata; l'errore resta solo nel log.
+fonti_senza_avvisi:
+  - Wallapop                  # da GitHub risponde sempre 403 (blocca gli IP dei server)
+
 # --- Parole che scartano un annuncio (titolo o descrizione) -----------
 scarta_se_contiene:
   - guast
