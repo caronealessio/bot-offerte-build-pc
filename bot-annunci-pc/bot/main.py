@@ -14,6 +14,7 @@ Uso:
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 import traceback
@@ -61,6 +62,7 @@ class Esecuzione:
         if ia.configurata():
             self.ia = ia.Verificatore(cfg_ia.get("modello", ia.MODELLO), cfg_ia.get("max_foto", ia.MAX_FOTO))
         self.rinviati = 0  # annunci da verificare al prossimo giro (limite IA o IA non disponibile)
+        self.stat = {"candidati": 0, "sotto_target": 0, "avvisi": 0}  # per la riga STAT del log (dashboard)
 
     # ------------------------------------------------------------------
     def _esito(self, fonte: str, ok: bool, err: str = ""):
@@ -143,6 +145,7 @@ class Esecuzione:
         pid, nota = ia.classifica(v, self.prodotti, self.regole.get("salute_minima", 90))
         self.stato.segna_verifica(a.chiave, pid, nota)
         print(f"  IA {a.chiave}: {pid or 'scartato'} · {nota} · {v.osservazioni}")
+        print(f"  link {a.chiave}: {a.url}")  # per la dashboard
         return pid, nota
 
     def valuta(self, annunci: list[Annuncio]) -> dict[str, list[tuple]]:
@@ -156,6 +159,7 @@ class Esecuzione:
             if da_scartare(a.titolo + " " + a.descrizione, self.cfg["scarta_se_contiene"]):
                 continue
             self.stato.conta("annunci")
+            self.stat["candidati"] += 1
             prec = self.stato.prezzo_visto(a.chiave)
             if prec is not None and a.totale > prec * 0.95:
                 self.stato.rivisto(a.chiave)  # già visto e prezzo non sceso di almeno il 5%
@@ -185,6 +189,7 @@ class Esecuzione:
             if prezzo > p["target"]:
                 print(f"[{a.chiave}] {p['nome']} a {prezzo} €: sopra il target di {p['target']} €")
                 continue
+            self.stat["sotto_target"] += 1
             da_inviare.setdefault(pid, []).append((a, nota, prec))
         return da_inviare
 
@@ -196,6 +201,7 @@ class Esecuzione:
             for a, nota, prec in lista[:limite]:
                 self.tg.invia(self.messaggio(p, a, nota, prec))
                 self.stato.conta("avvisi")
+                self.stat["avvisi"] += 1
             if len(lista) > limite:
                 self.tg.invia(f"ℹ️ {esc(p['nome'])}: altri {len(lista) - limite} annunci sotto target non mostrati.")
         self.stato.set_meta("init", oggi())
@@ -303,6 +309,7 @@ def main(argv=None) -> int:
     run = Esecuzione(cfg, stato, tg)
     primo_avvio = not stato.get_meta("primo_avvio")
 
+    annunci: list[Annuncio] = []
     try:
         annunci = run.raccogli()
         print(f"Annunci raccolti: {len(annunci)}")
@@ -325,6 +332,17 @@ def main(argv=None) -> int:
     stato.salva()
     if run.ia:
         print(f"Verifiche IA ({run.ia.modello}): {run.ia.chiamate}")
+    # una riga di statistiche per giro, letta dalla dashboard (statistiche.py)
+    per_fonte: dict[str, int] = {}
+    for a in annunci:
+        per_fonte[a.fonte] = per_fonte.get(a.fonte, 0) + 1
+    print("STAT " + json.dumps({
+        "raccolti": len(annunci), "per_fonte": per_fonte, **run.stat,
+        "verifiche": run.ia.chiamate if run.ia else 0,
+        "token_in": getattr(run.ia, "token_in", 0), "token_out": getattr(run.ia, "token_out", 0),
+        "rinviati": run.rinviati, "messaggi": tg.inviati,
+        "fonti_ko": sorted(f for f, e in run.esiti.items() if not any(e)),
+    }, ensure_ascii=False))
     if run.rinviati:
         print(f"Annunci rinviati al prossimo giro (IA non disponibile o limite raggiunto): {run.rinviati}")
     print(f"Fatto. Messaggi inviati: {tg.inviati}")

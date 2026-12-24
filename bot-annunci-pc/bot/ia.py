@@ -145,6 +145,8 @@ class Verificatore:
         self.modello = modello
         self.max_foto = max_foto
         self.chiamate = 0
+        self.token_in = 0   # token di input (testo + foto) del giro, per le statistiche
+        self.token_out = 0
 
     def verifica(self, a: Annuncio, costo: float) -> Verifica:
         immagini = foto(a.immagini[: self.max_foto])
@@ -170,6 +172,9 @@ class Verificatore:
             raise ErroreIA(f"API {e.status_code}: {e.message[:200]}") from e
         except self._anthropic.APIConnectionError as e:
             raise ErroreIA(f"errore di rete: {e}") from e
+        self.token_in += r.usage.input_tokens + (r.usage.cache_read_input_tokens or 0) \
+            + (r.usage.cache_creation_input_tokens or 0)
+        self.token_out += r.usage.output_tokens
         if r.stop_reason == "refusal" or r.parsed_output is None:
             raise ErroreIA(f"risposta non utilizzabile (stop_reason={r.stop_reason})")
         return r.parsed_output

@@ -29,6 +29,7 @@ bot-annunci-pc/
   bot/sources/wallapop.py       # API pubblica api.wallapop.com/api/v3/search (IT + ES spedibili), min/max_sale_price, 10 pagine (meta.next_page); dai server GitHub spesso 403
   bot/sources/idealo.py         # NUOVO: /risultati.html, JSON base64; ogni risultato → Annuncio fonte "Idealo"; characteristics → descrizione
   bot/sources/ebay.py           # API Browse ufficiale (facoltativa)
+  statistiche.py                # dashboard: legge i log dei giri con gh (cache data/log_giri/) e scrive data/dashboard/*.json
   tests/test_bot.py             # test offline: python tests\test_bot.py
 ```
 Comandi (da `bot-annunci-pc/`): `pip install -r requirements.txt` · `python tests\test_bot.py` · `python -m bot.main --dry-run` · `python -m bot.main --test-telegram`
@@ -50,6 +51,11 @@ In locale il `--dry-run` modifica `data/stato.json` (che in locale non serve pi�
 - `fonti_senza_avvisi` in config.yaml (24/12/2026): **Wallapop** niente messaggi "non risponde"/"tornato a funzionare" (da GitHub risponde sempre 403, da casa funziona). Viene comunque cercato; errore solo nel log.
 - Prezzi di mercato a dicembre 2026 molto sopra i target (2TB NVMe nuovo 255-440 €, 1TB NVMe usato 115-150 €): avvisi rari, è voluto.
 - Costo IA: circa 0,1 centesimi per annuncio; primo giro ~25 verifiche. Credito prepagato con limite mensile 5 USD (impostato da Alessio).
+
+## Dashboard statistiche (24/12/2026)
+Artifact "Bot annunci SSD — statistiche" (slug `f1ef2a89-059a-4ece-916f-fd7f75766d8f`, tipo Data): token IA per giorno, verifiche, avvisi, annunci letti, fonti, elenco verifiche.
+Dati = file JSON caricati come asset (giorni, giri, verifiche, fonti) generati da `python statistiche.py`; per aggiornarla si rigenera e si ricaricano i file.
+Ogni verifica IA stampa anche `  link <chiave>: <url>`; ogni giro stampa nel log una riga `STAT {json}` (raccolti, candidati, sotto target, avvisi, verifiche, token_in/out, fonti KO): i token esistono solo dai giri dopo il 24/12.
 
 ## PC di Alessio
 AM4, B450M micro-ATX (slot M.2 NVMe, PCIe 3.0: un Gen4 va a velocità Gen3), case Q300L, alimentatore 750W.

@@ -3,3 +3,5 @@
 .env
 logs/
 bot-annunci-pc/data/stato.json
+bot-annunci-pc/data/log_giri/
+bot-annunci-pc/data/dashboard/
