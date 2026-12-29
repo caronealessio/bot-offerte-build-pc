@@ -5,6 +5,7 @@ import json
 import re
 from urllib.parse import quote, urljoin
 
+from ..antitruffa import Articolo, Profilo
 from ..common import Annuncio, Http, euro
 
 BASE = "https://www.vinted.it"
@@ -132,3 +133,63 @@ def parse_dettagli(html: str, a: Annuncio) -> Annuncio:
 def dettagli(http: Http, a: Annuncio) -> Annuncio:
     r = http.get(a.url)
     return parse_dettagli(r.text, a)
+
+
+# ---------------------------------------------------------------- profilo del venditore
+URL_PROFILO = BASE + "/member/{id}"
+
+
+def parse_profilo(html: str, uid: str) -> Profilo:
+    """Profilo pubblico (/member/<id>): recensioni, valutazione, verifiche, foto, paese,
+    primi articoli in vendita (titolo, taglia, prezzo) e categorie del guardaroba con i conteggi.
+    Errore se i dati del venditore mancano (pagina cambiata o bloccata)."""
+    f = _flight(html)
+    u = None
+    dec = json.JSONDecoder()
+    # anche gli articoli hanno un "user":{"id":..} ridotto: serve quello completo (con le recensioni)
+    for m in re.finditer(r'"user":\{(?="id":' + re.escape(str(uid)) + r',)', f or ""):
+        try:
+            o, _ = dec.raw_decode(f, m.end() - 1)
+        except ValueError:
+            continue
+        if "feedback_count" in o:
+            u = o
+            break
+    if not isinstance(u, dict):
+        raise RuntimeError("Vinted: profilo venditore senza dati (struttura cambiata o accesso bloccato)")
+    ver = u.get("verification") or {}
+    rep = u.get("feedback_reputation")
+    n_rec = int(u.get("feedback_count") or 0)
+    p = Profilo(
+        id=str(uid),
+        nome=u.get("login") or "",
+        recensioni=n_rec,
+        valutazione=round(float(rep) * 5, 1) if rep is not None and n_rec else None,
+        verifiche=sorted(k for k, v in ver.items() if isinstance(v, dict) and v.get("valid")),
+        foto=bool(u.get("photo")),
+        paese=u.get("country_title") or u.get("country_code") or "",
+        n_articoli=int(u.get("item_count") or 0),
+    )
+    guard = _oggetto(f, r'"initialWardrobeItems":\{')
+    for it in (guard or {}).get("items") or []:
+        if not isinstance(it, dict):
+            continue
+        riga = (it.get("itemBox") or {}).get("secondLine")
+        # "18-24 mesi / 86 cm · Ottime": la taglia è prima del separatore della condizione
+        taglia = riga.split("·")[0].strip() if isinstance(riga, str) and "·" in riga else ""
+        p.articoli.append(Articolo(id=str(it.get("id") or ""), titolo=it.get("title") or "",
+                                   taglia=taglia, prezzo=_importo(it.get("totalItemPrice"))))
+    # categorie del guardaroba: oggetti {"id":..,"title":..,"code":"GIRLS_NEW",...,"itemCount":2}
+    for m in re.finditer(r'\{"id":\d+,"title":"[^"]*","code":"[A-Z0-9_]+"', f):
+        try:
+            c, _ = dec.raw_decode(f, m.start())
+        except ValueError:
+            continue
+        if isinstance(c.get("itemCount"), int):
+            p.categorie[c["code"]] = c["itemCount"]
+    return p
+
+
+def profilo(http: Http, uid: str) -> Profilo:
+    r = http.get(URL_PROFILO.format(id=uid))
+    return parse_profilo(r.text, uid)

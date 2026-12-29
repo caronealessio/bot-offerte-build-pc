@@ -27,7 +27,7 @@ class Stato:
         self.d = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
         if self.d.get("meta", {}).get("versione_dati", 1) < VERSIONE_DATI:
             self.d = {}  # dati di iPhone/GPU: non servono più
-        for k in ("visti", "verifiche", "errori", "meta", "settimana"):
+        for k in ("visti", "verifiche", "errori", "meta", "settimana", "venditori"):
             self.d.setdefault(k, {})
         self.d["meta"]["versione_dati"] = VERSIONE_DATI
 
@@ -56,6 +56,18 @@ class Stato:
 
     def segna_verifica(self, chiave: str, pid: str | None, nota: str):
         self.d["verifiche"][chiave] = [oggi(), pid, nota]
+
+    # ---------- profili dei venditori Vinted (cache, filtro anti-truffa) ----------
+    def profilo(self, uid: str, ore: float = 24) -> dict | None:
+        """Profilo letto meno di `ore` fa, altrimenti None."""
+        v = self.d["venditori"].get(uid)
+        if not v:
+            return None
+        eta = (datetime.now(ROMA) - datetime.fromisoformat(v["ts"])).total_seconds() / 3600
+        return v["profilo"] if eta < ore else None
+
+    def segna_profilo(self, uid: str, profilo: dict):
+        self.d["venditori"][uid] = {"ts": datetime.now(ROMA).isoformat(timespec="seconds"), "profilo": profilo}
 
     # ---------- contatori della settimana (per il riepilogo) ----------
     def conta(self, voce: str, n: int = 1):
@@ -90,6 +102,9 @@ class Stato:
         self.d["visti"] = {k: v for k, v in self.d["visti"].items() if v[0] >= lim}
         # una verifica vale finché l'annuncio è tra i visti
         self.d["verifiche"] = {k: v for k, v in self.d["verifiche"].items() if k in self.d["visti"]}
+        # profili dei venditori: la cache vale 24 ore, dopo 2 giorni non servono più
+        lim_p = (datetime.now(ROMA) - timedelta(days=2)).isoformat(timespec="seconds")
+        self.d["venditori"] = {k: v for k, v in self.d["venditori"].items() if v["ts"] >= lim_p}
 
     def salva(self):
         self.pulisci()

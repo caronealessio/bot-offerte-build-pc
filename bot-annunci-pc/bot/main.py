@@ -4,7 +4,8 @@ Flusso di un giro:
 1. raccoglie gli annunci di tutte le ricerche (Subito, Vinted, Wallapop, eBay; Idealo per il nuovo);
 2. filtro gratuito sul titolo (SSD da 1/2 TB, non esterno, non PC...) e sul prezzo (sotto il target);
 3. verifica SEMPRE con l'IA (Claude): tipo, formato, capienza, salute, difetti, falsi;
-4. avvisa se il prodotto confermato dall'IA costa al massimo il suo target.
+4. filtro anti-truffa: modelli inesistenti (prima dell'IA) e, su Vinted, profilo del venditore;
+5. avvisa se il prodotto confermato dall'IA costa al massimo il suo target.
 
 Uso:
     python -m bot.main                 # esecuzione normale
@@ -18,12 +19,13 @@ import json
 import os
 import sys
 import traceback
+from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 
 import yaml
 
-from . import ia
+from . import antitruffa, ia
 from .common import Annuncio, Http, fmt_euro, prezzo_breve
 from .matching import candidati, capienze, da_scartare
 from .prezzi import costo, etichetta, extra_wallapop, fascia
@@ -62,7 +64,8 @@ class Esecuzione:
         if ia.configurata():
             self.ia = ia.Verificatore(cfg_ia.get("modello", ia.MODELLO), cfg_ia.get("max_foto", ia.MAX_FOTO))
         self.rinviati = 0  # annunci da verificare al prossimo giro (limite IA o IA non disponibile)
-        self.stat = {"candidati": 0, "sotto_target": 0, "avvisi": 0}  # per la riga STAT del log (dashboard)
+        self.stat = {"candidati": 0, "sotto_target": 0, "avvisi": 0, "scartati": 0}  # riga STAT del log (dashboard)
+        self.at = cfg.get("antitruffa") or {}  # filtro anti-truffa (modelli falsi, profili Vinted)
 
     # ------------------------------------------------------------------
     def _esito(self, fonte: str, ok: bool, err: str = ""):
@@ -148,8 +151,34 @@ class Esecuzione:
         print(f"  link {a.chiave}: {a.url}")  # per la dashboard
         return pid, nota
 
+    def _scarto(self, a: Annuncio, tipo: str, motivo: str):
+        """Annuncio scartato dal filtro anti-truffa: riga nel log e conteggio per il riepilogo."""
+        print(f"SCARTO {tipo} · {a.url} · venditore {a.venditore or 'n.d.'} · {motivo}")
+        self.stato.conta(f"scartati_{tipo}")
+        self.stat["scartati"] += 1
+
+    def _profilo_vinted(self, uid: str) -> antitruffa.Profilo | None:
+        """Profilo pubblico del venditore (cache 24 ore). None = non leggibile."""
+        if not uid:
+            return None
+        ore = self.at.get("cache_ore", 24)
+        gia = self.stato.profilo(uid, ore)
+        if gia is not None:
+            d = dict(gia)
+            d["articoli"] = [antitruffa.Articolo(**x) for x in d.get("articoli", [])]
+            return antitruffa.Profilo(**d)
+        if "Vinted" in self.bloccate:
+            return None
+        try:
+            p = vinted.profilo(self.http, uid)
+        except Exception as e:  # noqa: BLE001
+            print(f"Vinted: profilo {uid} non leggibile: {e}")
+            return None
+        self.stato.segna_profilo(uid, asdict(p))
+        return p
+
     def valuta(self, annunci: list[Annuncio]) -> dict[str, list[tuple]]:
-        """Ritorna {id prodotto: [(annuncio, nota IA, prezzo precedente se ribassato), ...]}."""
+        """Ritorna {id prodotto: [(annuncio, nota IA, prezzo precedente se ribassato, righe extra), ...]}."""
         da_inviare: dict[str, list[tuple]] = {}
         minimo = min(p["target"] for p in self.prodotti) * self.regole["minimo_su_target"]
         for a in annunci:
@@ -175,6 +204,11 @@ class Esecuzione:
                     vinted.dettagli(self.http, a)
                 except Exception as e:  # noqa: BLE001
                     self._esito("Vinted", False, str(e))
+            falso = antitruffa.modello_falso(f"{a.titolo} {a.descrizione}", self.at)
+            if falso:  # modello inesistente: scartato prima dell'IA (non si paga la verifica)
+                self.stato.segna_visto(a.chiave, a.totale)
+                self._scarto(a, "modello_falso", f"modello inesistente: {falso}")
+                continue
             prezzo = costo(a)
             esito = self._verifica(a, prezzo)
             if esito is None:
@@ -185,12 +219,22 @@ class Esecuzione:
             p = self.per_id.get(pid)
             if p is None:
                 print(f"[{a.chiave}] scartato: {nota} · {a.titolo[:60]}")
+                if prec is None:
+                    self.stato.conta("scartati_ia")
                 continue
             if prezzo > p["target"]:
                 print(f"[{a.chiave}] {p['nome']} a {prezzo} €: sopra il target di {p['target']} €")
                 continue
+            # anti-truffa: modello letto dall'IA (anche dalle foto) e, su Vinted, profilo del venditore
+            su_vinted = a.fonte == "Vinted" and self.at.get("profilo_vinted", True)
+            at = antitruffa.valuta(f"{a.titolo} {a.descrizione} {nota}", a.totale, p.get("riferimento_nuovo"),
+                                   self.at, vinted=su_vinted,
+                                   profilo=self._profilo_vinted(a.venditore) if su_vinted else None, escludi=a.id)
+            if at.scarta:
+                self._scarto(a, at.tipo, at.motivo)
+                continue
             self.stat["sotto_target"] += 1
-            da_inviare.setdefault(pid, []).append((a, nota, prec))
+            da_inviare.setdefault(pid, []).append((a, nota, prec, at.righe))
         return da_inviare
 
     def avvisa(self, da_inviare: dict[str, list[tuple]]):
@@ -198,15 +242,15 @@ class Esecuzione:
         limite = MAX_AVVISI_PRIMO_GIRO if primo_giro else MAX_AVVISI_PER_PRODOTTO
         for p in self.prodotti:
             lista = sorted(da_inviare.get(p["id"], []), key=lambda x: costo(x[0]))
-            for a, nota, prec in lista[:limite]:
-                self.tg.invia(self.messaggio(p, a, nota, prec))
+            for a, nota, prec, righe in lista[:limite]:
+                self.tg.invia(self.messaggio(p, a, nota, prec, righe))
                 self.stato.conta("avvisi")
                 self.stat["avvisi"] += 1
             if len(lista) > limite:
                 self.tg.invia(f"ℹ️ {esc(p['nome'])}: altri {len(lista) - limite} annunci sotto target non mostrati.")
         self.stato.set_meta("init", oggi())
 
-    def messaggio(self, p: dict, a: Annuncio, nota: str, ribasso: float | None) -> str:
+    def messaggio(self, p: dict, a: Annuncio, nota: str, ribasso: float | None, extra: list[str] = ()) -> str:
         # stile "canale offerte": etichetta, 📌 titolo, 👉 link, 💰 prezzo, 🤖 verifica IA, 🚚 venditore
         tot = costo(a)
         if a.fonte == "Vinted":
@@ -225,11 +269,15 @@ class Esecuzione:
             prezzo = f"<b>{prezzo_breve(tot)}</b>"
             spedizione = f"spedizione inclusa ({fmt_euro(a.spedizione)})"
         et = etichetta(p, tot, self.regole)
-        righe = [f"{et} · <b>{esc(p['nome'])}</b> · {esc(a.fonte)}"]
+        righe = [f"{et} · <b>{esc(p['nome'])}</b> · {esc(a.fonte)}", *extra]
         if ribasso:
             righe.append(f"📉 Ribassato: prima {fmt_euro(ribasso)}")
         righe += [f"📌 {esc(a.titolo[:150])}", "", f"👉 {esc(a.url)}", "", f"💰 {prezzo}"]
+        senza_modello = ia.AVVISO_MODELLO in nota
+        nota = nota.replace(" · " + ia.AVVISO_MODELLO, "").replace(ia.AVVISO_MODELLO, "") or "verificato"
         righe.append(f"🤖 Verificato dall'IA: {esc(nota)}")
+        if senza_modello:
+            righe.append(ia.AVVISO_MODELLO)
         venditore = esc(a.venditore) if a.venditore else ("negozio" if a.negozio else "privato")
         dettagli = [spedizione, esc(a.luogo)]
         if a.fonte != "Idealo":
@@ -273,7 +321,14 @@ class Esecuzione:
             s = self.stato.d["settimana"]
             righe = ["🗓️ <b>Riepilogo settimanale</b>",
                      f"Annunci di SSD 1/2 TB letti: {s.get('annunci', 0)} · verificati dall'IA: "
-                     f"{s.get('verifiche', 0)} · avvisi: {s.get('avvisi', 0)}", ""]
+                     f"{s.get('verifiche', 0)} · avvisi: {s.get('avvisi', 0)}"]
+            motivi = [(s.get("scartati_profilo_sospetto", 0), "profilo Vinted sospetto"),
+                      (s.get("scartati_modello_falso", 0), "modello inesistente"),
+                      (s.get("scartati_ia", 0), "bocciati dall'IA (non SSD interno, falso, difetti...)")]
+            tot = sum(n for n, _ in motivi)
+            righe.append(f"🚫 Scartati: {tot}" + (" (" + " · ".join(f"{n} {m}" for n, m in motivi if n) + ")"
+                                                   if tot else ""))
+            righe.append("")
         righe.append("🎯 Target (spedizione inclusa):")
         righe += [f"• {esc(p['nome'])}: <b>{fmt_euro(p['target'])}</b>" for p in self.prodotti]
         self.tg.invia("\n".join(righe))
@@ -292,6 +347,9 @@ def carica_env(path: Path):
 
 
 def main(argv=None) -> int:
+    # console di Windows (cp1252): le emoji nel log non devono far fallire il giro
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     carica_env(ROOT.parent / ".env")
     carica_env(ROOT / ".env")
     ap = argparse.ArgumentParser()

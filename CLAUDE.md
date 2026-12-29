@@ -19,13 +19,14 @@ bot-annunci-pc/
   GUIDA.md / README.md          # guida per Alessio
   bot/main.py                   # Esecuzione: raccogli() → valuta() → avvisa(); controlla_fonti(), riepilogo()
   bot/matching.py               # filtro gratuito sul titolo: candidati() (parola SSD, capienza 1/2 TB unica, ESCLUSIONI: esterni, box, PC, HDD, lotti, 2230/2242...), tipi_possibili()
+  bot/antitruffa.py             # senza rete: modello_falso(), vestiti_bambini(), valuta_profilo() (regole 1-4), valuta()
   bot/ia.py                     # Verifica (Pydantic, output strutturato, effort low, max 6 foto) + classifica(): regole finali indipendenti dal prezzo
   bot/prezzi.py                 # costo() (Vinted: + commissione + spedizione; Wallapop: + sped. 4 € IT/8 € estero + protezione 5% min 1 €, stime), fascia(), etichetta()
   bot/storico.py                # Stato: visti, verifiche, errori, meta, settimana; VERSIONE_DATI=3 (i dati vecchi si azzerano)
   bot/common.py                 # Annuncio, euro(), Http (curl_cffi impersonate="chrome", 1 ritentativo su 403)
   bot/telegram.py               # sendMessage HTML; --dry-run stampa invece di inviare
   bot/sources/subito.py         # __NEXT_DATA__; fascia di prezzo con &ps=/&pe= (senza, i risultati sono PC interi)
-  bot/sources/vinted.py         # /catalog (Next.js) con price_from/price_to; dettagli() legge descrizione, foto, spedizione (prima dell'IA)
+  bot/sources/vinted.py         # /catalog (Next.js) con price_from/price_to; dettagli() legge descrizione, foto, spedizione (prima dell'IA); profilo() legge /member/<id> (utente, initialWardrobeItems, categorie con code/itemCount)
   bot/sources/wallapop.py       # API pubblica api.wallapop.com/api/v3/search (IT + ES spedibili), min/max_sale_price, 10 pagine (meta.next_page); dai server GitHub spesso 403
   bot/sources/idealo.py         # NUOVO: /risultati.html, JSON base64; ogni risultato → Annuncio fonte "Idealo"; characteristics → descrizione
   bot/sources/ebay.py           # API Browse ufficiale (facoltativa)
@@ -49,6 +50,12 @@ In locale il `--dry-run` modifica `data/stato.json` (che in locale non serve pi�
 - Formato avvisi: etichetta · prodotto · fonte, 📌 titolo, 👉 link, 💰 prezzo, 🤖 nota IA (marca/modello, salute, condizione), 🚚 venditore/spedizione.
 - Primo giro: massimo 3 avvisi per prodotto; poi 8. Riepilogo il lunedì (annunci letti, verifiche, avvisi della settimana). Avviso se una fonte fallisce 3 esecuzioni di fila.
 - `fonti_senza_avvisi` in config.yaml (24/12/2026): **Wallapop** niente messaggi "non risponde"/"tornato a funzionare" (da GitHub risponde sempre 403, da casa funziona). Viene comunque cercato; errore solo nel log.
+- **Anti-truffa** (29/12/2026, sezione `antitruffa` di config.yaml; `riferimento_nuovo` per prodotto = mediana Idealo del 29/12: 370/190/310/190 €). Schema: profilo Vinted con 0 recensioni, 1-3 vestiti per bambini, SSD sottocosto (es. SN850X 2TB a 126,70 €).
+  - Modelli inesistenti ("980 EVO", "990 EVO" 4TB ma non Plus, "1080 PRO", con o senza spazi): scartati per tutte le fonti, prima dell'IA (titolo+descrizione) e dopo (marca/modello letto dall'IA).
+  - Profilo Vinted letto solo per annunci già confermati dall'IA e sotto target, cache 24 h nello stato (`venditori`). Regola 1 = scarto senza avviso (0 recensioni + vestiti bambini + ≤5 articoli + prezzo con commissione <50% del nuovo): eccezione voluta a "sotto il 50% si avvisa sempre". Regola 2 = riga "🔴 Profilo sospetto" (0 recensioni + ≥2 segnali). Regola 3: con ≥10 recensioni e ≥4,5 i vestiti per bambini non contano. Profilo illeggibile → "⚠️ Venditore non verificato".
+  - Vestiti per bambini: prima le categorie del guardaroba (`GIRLS_NEW`, `BOYS_NEW`), poi taglia ("N mesi/anni", 50-164 cm, solo sul campo taglia) e parole nel titolo; "robe" da sola non basta.
+  - IA: marca o modello mancante → riga "⚠️ Modello non indicato: chiedi foto dell'etichetta" (`ia.AVVISO_MODELLO` nella nota).
+  - Log `SCARTO <tipo> · link · venditore · motivo`; riepilogo del lunedì con "🚫 Scartati" per motivo (settimana: `scartati_profilo_sospetto`, `scartati_modello_falso`, `scartati_ia`).
 - Prezzi di mercato a dicembre 2026 molto sopra i target (2TB NVMe nuovo 255-440 €, 1TB NVMe usato 115-150 €): avvisi rari, è voluto.
 - Costo IA: circa 0,1 centesimi per annuncio; primo giro ~25 verifiche. Credito prepagato con limite mensile 5 USD (impostato da Alessio).
 

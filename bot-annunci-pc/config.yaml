@@ -9,30 +9,36 @@
 # tipo: nvme = SSD M.2 NVMe formato 2280 (niente M.2 SATA, niente 2230/2242)
 #       sata = SSD SATA da 2,5"
 # attivo: false -> prodotto ignorato
+# riferimento_nuovo: prezzo tipico del nuovo (mediana Idealo, spedizione inclusa, 29/12/2026):
+#       serve solo al filtro anti-truffa di Vinted ("prezzo sotto il 50% del nuovo")
 prodotti:
   - id: nvme_2tb
     nome: "SSD M.2 NVMe 2TB"
     tipo: nvme
     tb: 2
     target: 150
+    riferimento_nuovo: 370
 
   - id: nvme_1tb
     nome: "SSD M.2 NVMe 1TB"
     tipo: nvme
     tb: 1
     target: 70
+    riferimento_nuovo: 190
 
   - id: sata_2tb
     nome: "SSD SATA 2,5\" 2TB"
     tipo: sata
     tb: 2
     target: 100
+    riferimento_nuovo: 310
 
   - id: sata_1tb
     nome: "SSD SATA 2,5\" 1TB"
     tipo: sata
     tb: 1
     target: 50
+    riferimento_nuovo: 190
 
 # --- Testi di ricerca ---------------------------------------------------
 # usato: Subito, Vinted, Wallapop, eBay (valgono sia per NVMe sia per SATA:
@@ -82,6 +88,36 @@ frequenze:
 # La fonte viene comunque cercata; l'errore resta solo nel log.
 fonti_senza_avvisi:
   - Wallapop                  # da GitHub risponde sempre 403 (blocca gli IP dei server)
+
+# --- Filtro anti-truffa (29/12/2026) -----------------------------------
+# Schema bloccato su Vinted: profilo nuovo con 0 recensioni, 1-3 vestiti economici per
+# bambini "per sembrare normale" e un SSD molto sottocosto.
+# Il profilo pubblico del venditore si legge SOLO per gli annunci Vinted già confermati
+# dall'IA e sotto target (una pagina per venditore, ricordata per "cache_ore").
+antitruffa:
+  profilo_vinted: true        # false = non leggere i profili Vinted
+  cache_ore: 24
+  soglia_nuovo: 0.50          # "sottocosto" = prezzo con commissione < 50% di riferimento_nuovo
+  max_articoli: 5             # regola 1: al massimo 5 articoli in vendita in totale
+  segnali_minimi: 2           # regola 2: con 0 recensioni, segnali per "🔴 Profilo sospetto"
+  recensioni_affidabili: 10   # regola 3: da 10 recensioni con valutazione >= 4,5
+  valutazione_affidabile: 4.5 #           i vestiti per bambini non contano
+  # vestiti per bambini: prima la categoria del guardaroba Vinted, poi taglie e parole
+  categorie_bambini: [GIRLS_NEW, BOYS_NEW]
+  taglie_bambini:             # controllate solo sulla taglia dell'articolo (non sul titolo: "anni 80")
+    - '\b\d+(\s*-\s*\d+)?\s*mesi\b'
+    - '\b\d+(\s*-\s*\d+)?\s*anni\b'
+  altezza_bambini_cm: [50, 164]
+  parole_bambini: [bambina, bambino, neonato, neonata, fille, garçon, bébé, enfant,
+                   girl, boy, baby, kids, niña, niño, mädchen, junge, kinder]
+  # "robe" (anche da donna) non è tra le parole: conta solo con una taglia da bambino
+  # SSD che non esistono: scartati per tutte le fonti, con o senza spazi
+  modelli_falsi:
+    - nome: "980 EVO"
+    - nome: "990 EVO"
+      solo_capienza: 4TB      # il 990 EVO esiste solo da 1 e 2 TB
+      tranne: "Plus"          # il 990 EVO Plus da 4 TB esiste
+    - nome: "1080 PRO"
 
 # --- Parole che scartano un annuncio (titolo o descrizione) -----------
 scarta_se_contiene:

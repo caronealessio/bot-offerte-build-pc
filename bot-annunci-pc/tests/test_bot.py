@@ -9,9 +9,12 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+if hasattr(sys.stdout, "reconfigure"):  # console di Windows: le emoji nel log
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 import yaml  # noqa: E402
 
+from bot import antitruffa as A  # noqa: E402
 from bot import ia  # noqa: E402
 from bot import main as M  # noqa: E402
 from bot.common import Annuncio, HttpErrore, euro  # noqa: E402
@@ -72,6 +75,26 @@ def vinted_item_html(iid="100", feedback=4, foto=2, descrizione="SSD usato poco"
         dati.append({"shipping": {"type": "shipping", "originalPrice": {"amount": "4.35"}, "finalPrice": {"amount": sped}}})
     flight = "1:" + json.dumps(dati, separators=(",", ":"))
     return f"<script>self.__next_f.push({json.dumps([1, flight])})</script>"
+
+
+def vinted_profilo_html(uid="7", recensioni=0, reputazione=0, verifiche=("email",), foto=False, paese="Francia",
+                        articoli=(), categorie=()):
+    """Pagina /member/<id> come quella vera: utente completo, guardaroba, categorie con i conteggi.
+    articoli: (id, titolo, seconda riga "taglia · condizione", prezzo totale); categorie: (codice, n)."""
+    user = {"id": int(uid), "login": "venditore", "country_code": "FR", "country_title": paese,
+            "item_count": len(articoli), "photo": {"url": "https://img/u.jpg"} if foto else None,
+            "verification": {k: {"valid": k in verifiche, "available": True} for k in ("email", "facebook", "google")},
+            "feedback_count": recensioni, "feedback_reputation": reputazione}
+    items = [{"id": int(i), "title": t, "user": {"id": int(uid), "isBusiness": False},
+              "totalItemPrice": {"amount": f"{pr:.2f}", "currencyCode": "EUR"},
+              "itemBox": {"firstLine": "x", "secondLine": riga}} for i, t, riga, pr in articoli]
+    cats = [{"id": 1000 + n, "title": c, "code": c, "photo": None, "catalogIds": [], "depth": 0,
+             "itemCount": k, "catalogs": [], "parentId": -1} for n, (c, k) in enumerate(categorie)]
+    dati = [{"currentUser": None, "user": user}, {"catalogs": cats},
+            {"initialWardrobeItems": {"items": items, "pagination": {"totalEntries": len(items)}}}]
+    flight = "1:" + json.dumps(dati, separators=(",", ":"), ensure_ascii=False)
+    meta = len(flight) // 2
+    return "".join(f"<script>self.__next_f.push({json.dumps([1, p])})</script>" for p in (flight[:meta], flight[meta:]))
 
 
 def idealo_html(items):
@@ -302,7 +325,7 @@ def test_ia_classifica():
     assert ia.classifica(verifica(), prod) == ("nvme_2tb", "Samsung 990 Pro · usato")
     assert ia.classifica(verifica(capacita_gb=2048, salute=98), prod) == ("nvme_2tb", "Samsung 990 Pro · salute 98% · usato")
     assert ia.classifica(verifica(tipo="sata", formato="2,5", capacita_gb=960, marca_modello="non indicato",
-                                  condizione="non indicata"), prod) == ("sata_1tb", "verificato")
+                                  condizione="non indicata"), prod) == ("sata_1tb", ia.AVVISO_MODELLO)
     assert ia.classifica(verifica(salute=85), prod) == (None, "salute al 85%")
     assert ia.classifica(verifica(salute=90), prod)[0] == "nvme_2tb"
     assert ia.classifica(verifica(tipo="m2_sata"), prod)[0] is None
@@ -318,7 +341,9 @@ def test_ia_classifica():
     assert ia.classifica(verifica(probabile_falso=True), prod)[0] is None
     # tipo non chiaro: vale il target più basso della capienza (SATA)
     assert ia.classifica(verifica(tipo="non_chiaro", marca_modello="Crucial"), prod) == (
-        "sata_2tb", "Crucial · tipo non indicato (NVMe o SATA?): chiedi al venditore · usato")
+        "sata_2tb", "Crucial · tipo non indicato (NVMe o SATA?): chiedi al venditore · usato · " + ia.AVVISO_MODELLO)
+    assert ia.modello_mancante("Kingston") and ia.modello_mancante("non indicato") and ia.modello_mancante("")
+    assert not ia.modello_mancante("WD Black") and not ia.modello_mancante("Samsung 990 Pro")
     # prodotto disattivato: non cercato
     assert ia.classifica(verifica(), [PROD["nvme_1tb"]]) == (None, "nvme 2TB non cercato")
 
@@ -365,9 +390,22 @@ SUBITO_PAGINA = [
 ]
 
 
-def giro(tmp, ia_finta, subito_items=SUBITO_PAGINA, idealo_items=(), vinted_items=()):
-    sub_orig, vin_orig, wal_orig, ide_orig, vdet_orig = (subito.cerca, vinted.cerca, wallapop.cerca,
-                                                         idealo.cerca, vinted.dettagli)
+PROFILO_OK = A.Profilo(id="7", nome="mario", recensioni=25, valutazione=4.9, verifiche=["email", "google"],
+                       foto=True, paese="Italia", n_articoli=12)
+
+
+def giro(tmp, ia_finta, subito_items=SUBITO_PAGINA, idealo_items=(), vinted_items=(), profilo=PROFILO_OK):
+    """profilo: profilo Vinted del venditore (None = pagina non leggibile)."""
+    sub_orig, vin_orig, wal_orig, ide_orig, vdet_orig, vpro_orig = (subito.cerca, vinted.cerca, wallapop.cerca,
+                                                                    idealo.cerca, vinted.dettagli, vinted.profilo)
+    letti = []
+
+    def finto_profilo(http, uid):
+        letti.append(uid)
+        if profilo is None:
+            raise HttpErrore("HTTP 500", 500)
+        return profilo
+    vinted.profilo = finto_profilo
     subito.cerca = lambda http, q, *a, **kw: subito.parse(subito_html(subito_items)) if "2tb" in q else []
     vinted.cerca = lambda http, q, *a, **kw: vinted.parse(vinted_html(vinted_items)) if q == "ssd 2tb" and vinted_items else []
     vinted.dettagli = lambda http, a: vinted.parse_dettagli(vinted_item_html(iid=a.id), a)
@@ -385,10 +423,11 @@ def giro(tmp, ia_finta, subito_items=SUBITO_PAGINA, idealo_items=(), vinted_item
         run.avvisa(run.valuta(run.raccogli()))
         run.controlla_fonti()
         stato.salva()
+        run.profili_letti = letti
         return run, stato, msgs
     finally:
-        subito.cerca, vinted.cerca, wallapop.cerca, idealo.cerca, vinted.dettagli = (
-            sub_orig, vin_orig, wal_orig, ide_orig, vdet_orig)
+        subito.cerca, vinted.cerca, wallapop.cerca, idealo.cerca, vinted.dettagli, vinted.profilo = (
+            sub_orig, vin_orig, wal_orig, ide_orig, vdet_orig, vpro_orig)
 
 
 def test_giro_completo():
@@ -484,6 +523,131 @@ def test_fonti_senza_avvisi():
             run.esiti = {"Wallapop": [esito], "Vinted": [False]}
             run.controlla_fonti()
         assert len(msgs) == 1 and "Vinted non risponde" in msgs[0], msgs
+
+
+# ---------------------------------------------------------------- filtro anti-truffa
+AT = CFG["antitruffa"]
+TRUFFA_SN850X = [("1", "Robe pour petite fille", "18-24 mesi / 86 cm · Ottime", 8.05),
+                 ("2", "WD_BLACK sn850x nvme SSD. 2tb heatseek", "Ottime", 126.70),
+                 ("3", "Robe hiver", "24-36 mesi / 92 cm · Buone", 5.95)]
+
+
+def test_parser_profilo_vinted():
+    p = vinted.parse_profilo(vinted_profilo_html(articoli=TRUFFA_SN850X,
+                                                 categorie=[("CHILDREN_NEW", 2), ("GIRLS_NEW", 2), ("ELECTRONICS", 1)]), "7")
+    assert (p.recensioni, p.valutazione, p.verifiche, p.foto, p.paese, p.n_articoli) == (0, None, ["email"], False, "Francia", 3)
+    assert [a.taglia for a in p.articoli] == ["18-24 mesi / 86 cm", "", "24-36 mesi / 92 cm"]
+    assert p.articoli[1].prezzo == 126.70 and p.categorie["GIRLS_NEW"] == 2
+    q = vinted.parse_profilo(vinted_profilo_html(recensioni=419, reputazione=0.98, verifiche=("email", "google"), foto=True), "7")
+    assert (q.recensioni, q.valutazione, q.verifiche, q.foto) == (419, 4.9, ["email", "google"], True)
+    try:
+        vinted.parse_profilo("<html>accesso negato</html>", "7")
+        assert False, "doveva fallire"
+    except RuntimeError:
+        pass
+
+
+def test_modelli_falsi():
+    for t in ["Samsung 980 EVO 2TB", "SSD 980EVO 1TB", "samsung 980-evo", "Samsung 990 EVO 4TB",
+              "990EVO 4 TB nvme", "Samsung 1080 PRO 2TB", "ssd 1080pro"]:
+        assert A.modello_falso(t, AT), t
+    for t in ["Samsung 970 EVO Plus 2TB", "Samsung 870 EVO 1TB", "Samsung 990 EVO 2TB", "Samsung 990 EVO 1TB",
+              "Samsung 990 EVO Plus 4TB", "Samsung 990EVOPlus 2TB", "Samsung 980 PRO 2TB", "Samsung 980 1TB"]:
+        assert not A.modello_falso(t, AT), t
+
+
+def test_vestiti_bambini():
+    si = [A.Articolo("1", "Robe", taglia="18-24 mesi / 86 cm"), A.Articolo("2", "Felpa", taglia="10 anni / 140 cm"),
+          A.Articolo("3", "Giacca", taglia="128 cm"), A.Articolo("4", "Body neonato"), A.Articolo("5", "Pull fille"),
+          A.Articolo("6", "Jacke Mädchen"), A.Articolo("7", "Vestido niña"), A.Articolo("8", "Baby romper")]
+    no = [A.Articolo("9", "Robe longue", taglia="M"), A.Articolo("10", "Maglia anni 80", taglia="L"),
+          A.Articolo("11", "Cappotto", taglia="170 cm"), A.Articolo("12", "Jeans boyfriend", taglia="40")]
+    assert all(A.vestito_bambini(a, AT) for a in si), [a.titolo for a in si if not A.vestito_bambini(a, AT)]
+    assert not any(A.vestito_bambini(a, AT) for a in no), [a.titolo for a in no if A.vestito_bambini(a, AT)]
+    # categoria del guardaroba prima del testo
+    assert A.vestiti_bambini(A.Profilo("1", categorie={"GIRLS_NEW": 2, "ELECTRONICS": 1}), AT) == 2
+
+
+def test_antitruffa_casi():
+    # 1. 0 recensioni, 2 vestiti da bambina (18-24 e 24-36 mesi), SN850X 2TB a 126,70 €, nuovo 647,60 € -> scartato
+    p1 = vinted.parse_profilo(vinted_profilo_html(articoli=TRUFFA_SN850X), "7")
+    e = A.valuta("WD_BLACK sn850x nvme SSD. 2tb heatseek", 126.70, 647.60, AT, vinted=True, profilo=p1, escludi="2")
+    assert e.scarta and e.tipo == "profilo_sospetto", e
+    # 2. 0 recensioni, 2 vestiti da 10 anni / 140 cm, Crucial P3 Plus 2TB a 110,95 €, nuovo 366,80 € -> scartato
+    p2 = A.Profilo("8", recensioni=0, verifiche=["email"], n_articoli=3, articoli=[
+        A.Articolo("1", "Pantaloni", taglia="10 anni / 140 cm"), A.Articolo("2", "Felpa", taglia="10 anni / 140 cm"),
+        A.Articolo("3", "Crucial P3 Plus 2TB")])
+    e = A.valuta("Crucial P3 Plus 2TB", 110.95, 366.80, AT, vinted=True, profilo=p2, escludi="3")
+    assert e.scarta and e.tipo == "profilo_sospetto", e
+    # 3. 419 recensioni, 4,9, "980EVO" 4TB a 184,45 € -> scartato per modello falso, non per il profilo
+    p3 = A.Profilo("9", recensioni=419, valutazione=4.9, verifiche=["email", "google"], foto=True, n_articoli=80)
+    e = A.valuta("Samsung 980EVO 4TB NVMe", 184.45, 370, AT, vinted=True, profilo=p3)
+    assert e.scarta and e.tipo == "modello_falso" and "980 EVO" in e.motivo, e
+    # 4. 50 recensioni, 4,9, vestiti per bambini, SSD al 60% del nuovo -> non scartato
+    p4 = A.Profilo("10", recensioni=50, valutazione=4.9, verifiche=["email"], n_articoli=4,
+                   articoli=[A.Articolo("1", "Robe fille", taglia="8 anni / 128 cm")], categorie={"GIRLS_NEW": 3})
+    e = A.valuta("WD SN850X 2TB", 222.0, 370, AT, vinted=True, profilo=p4)
+    assert not e.scarta and e.righe == [], e
+    # 5. 0 recensioni, nessun vestito, prezzo al 65% del nuovo, foto presente -> non scartato
+    p5 = A.Profilo("11", recensioni=0, verifiche=["email"], foto=True, n_articoli=2,
+                   articoli=[A.Articolo("1", "Libro di cucina")])
+    e = A.valuta("WD SN850X 2TB", 240.5, 370, AT, vinted=True, profilo=p5)
+    assert not e.scarta and e.righe == [], e
+    # 6. profilo non leggibile -> avviso "Venditore non verificato"
+    e = A.valuta("WD SN850X 2TB", 120, 370, AT, vinted=True, profilo=None)
+    assert not e.scarta and "Venditore non verificato" in e.righe[0], e
+
+
+def test_antitruffa_regole_2_3():
+    # 0 recensioni + solo e-mail + nessuna foto (+ prezzo < 50%): si avvisa con i motivi
+    p = A.Profilo("1", recensioni=0, verifiche=["email"], foto=False, n_articoli=1)
+    e = A.valuta("WD SN850X 2TB", 120, 370, AT, vinted=True, profilo=p)
+    assert not e.scarta and e.righe[0].startswith("🔴 <b>Profilo sospetto</b>")
+    assert "solo e-mail verificata" in e.righe[0] and "nessuna foto profilo" in e.righe[0] and "prezzo al 32% del nuovo" in e.righe[0]
+    # un solo segnale: niente
+    p = A.Profilo("1", recensioni=0, verifiche=["email", "google"], foto=False, n_articoli=1)
+    assert A.valuta("WD SN850X 2TB", 300, 370, AT, vinted=True, profilo=p).righe == []
+    # vestiti per bambini, 0 recensioni ma 6 articoli: non si scarta, ma è sospetto
+    p = A.Profilo("1", recensioni=0, verifiche=["email"], n_articoli=6, categorie={"BOYS_NEW": 2})
+    e = A.valuta("WD SN850X 2TB", 120, 370, AT, vinted=True, profilo=p)
+    assert not e.scarta and "vestiti per bambini tra gli altri articoli (2)" in e.righe[0]
+    # regola 3: con 10+ recensioni e 4,5+ i vestiti per bambini non contano
+    p = A.Profilo("1", recensioni=12, valutazione=4.6, n_articoli=3, categorie={"GIRLS_NEW": 2})
+    assert A.vestiti_bambini(p, AT) == 2 and A.valuta("x", 100, 370, AT, vinted=True, profilo=p) == A.Esito()
+    # le altre fonti: solo il controllo del modello
+    assert A.valuta("WD SN850X 2TB", 50, 370, AT, vinted=False) == A.Esito()
+
+
+def test_giro_vinted_antitruffa():
+    import contextlib
+    import io
+    truffa = vinted.parse_profilo(vinted_profilo_html(articoli=TRUFFA_SN850X), "7")
+    with tempfile.TemporaryDirectory() as tmp:
+        log = io.StringIO()
+        with contextlib.redirect_stdout(log):
+            run, stato, msgs = giro(tmp, IAFinta(), subito_items=[], vinted_items=[("WD SN770 2TB NVMe", 120.0)],
+                                    profilo=truffa)
+        assert msgs == [] and run.profili_letti == ["7"]
+        assert "SCARTO profilo_sospetto · https://www.vinted.it/items/100-x · venditore 7 · profilo sospetto" in log.getvalue()
+        assert stato.d["settimana"]["scartati_profilo_sospetto"] == 1 and stato.visto("Vinted:100")
+        # profilo in cache (24 ore): un altro annuncio dello stesso venditore non rilegge la pagina
+        run, stato, msgs = giro(tmp, IAFinta(), subito_items=[], profilo=truffa,
+                                vinted_items=[("WD SN770 2TB NVMe", 120.0), ("Samsung 980 EVO 2TB", 90.0)])
+        assert run.profili_letti == [] and msgs == []
+        assert stato.d["settimana"]["scartati_modello_falso"] == 1
+        # riepilogo del lunedì: quanti scartati e perché
+        tg_msgs = []
+        run.tg.invia = tg_msgs.append
+        run.riepilogo()
+        assert "🚫 Scartati: 2 (1 profilo Vinted sospetto · 1 modello inesistente)" in tg_msgs[0], tg_msgs[0]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        _, _, msgs = giro(tmp, IAFinta(), subito_items=[], vinted_items=[("WD SN770 2TB NVMe", 120.0)], profilo=None)
+        assert len(msgs) == 1 and "⚠️ <b>Venditore non verificato</b>" in msgs[0]
+    with tempfile.TemporaryDirectory() as tmp:
+        _, _, msgs = giro(tmp, IAFinta({"SN770": dict(marca_modello="WD")}), subito_items=[],
+                          vinted_items=[("WD SN770 2TB NVMe", 120.0)])
+        assert len(msgs) == 1 and "🤖 Verificato dall'IA: WD · usato\n" + ia.AVVISO_MODELLO in msgs[0], msgs[0]
 
 
 def test_giro_errore_ia():

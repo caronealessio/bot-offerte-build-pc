@@ -20,6 +20,7 @@ MODELLO = "claude-haiku-5-5"   # scelto da Alessio: veloce ed economico
 MAX_FOTO = 6
 MAX_BYTE_FOTO = 4_500_000      # il limite dell'API è 5 MB per immagine
 FORMATI = {"image/jpeg", "image/png", "image/webp", "image/gif"}
+AVVISO_MODELLO = "⚠️ Modello non indicato: chiedi foto dell'etichetta"
 
 SISTEMA = """Controlli annunci di SSD (usati e nuovi: Subito, Vinted, Wallapop, eBay, negozi su Idealo) per un acquirente in Italia che vuole un SSD INTERNO per il PC.
 Ricevi titolo, condizione dichiarata, prezzo, descrizione (anche in francese, spagnolo, tedesco, inglese) e le foto.
@@ -115,7 +116,15 @@ def classifica(v: Verifica, prodotti: list[dict], salute_minima: int = 90) -> tu
         nota += f"{' · ' if nota else ''}salute {v.salute}%"
     if v.condizione != "non indicata":
         nota += f"{' · ' if nota else ''}{v.condizione}"
+    if modello_mancante(v.marca_modello):
+        nota += f"{' · ' if nota else ''}{AVVISO_MODELLO}"
     return p["id"], nota or "verificato"
+
+
+def modello_mancante(marca_modello: str) -> bool:
+    """Manca la marca o il modello: "non indicato", "" oppure solo la marca ("Kingston")."""
+    m = (marca_modello or "").strip()
+    return not m or m.lower() == "non indicato" or len(m.split()) < 2
 
 
 def _scarica(url: str) -> dict | None:
